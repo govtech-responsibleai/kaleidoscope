@@ -12,7 +12,8 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
-from src.common.database.repositories import TargetRepository, PersonaRepository, QuestionRepository, TargetRubricRepository
+from src.common.auth.ownership import require_rubric_for_target
+from src.common.database.repositories import TargetRepository, PersonaRepository, QuestionRepository, SnapshotRepository, TargetRubricRepository
 from src.common.models import TargetCreate, TargetUpdate, TargetResponse, TargetStats, PersonaResponse, QuestionResponse, QuestionListResponse, TestConnectionRequest, TestConnectionResponse, ProbeRequest, ProbeResponse, ScoringResultsFilters
 from src.common.connectors.base import TargetHttpError
 from src.common.connectors.http_auth import prepare_http_config_for_storage, persist_http_auth_secret
@@ -604,6 +605,11 @@ def export_snapshot(
     Raises:
         HTTPException: If snapshot not found or no answers available
     """
+    snapshot = SnapshotRepository.get_by_id(db, snapshot_id)
+    if not snapshot:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Snapshot {snapshot_id} not found")
+    require_rubric_for_target(db, rubric_id, snapshot.target_id)
+
     try:
         export_service = ExportService(db)
         filters = ScoringResultsFilters(

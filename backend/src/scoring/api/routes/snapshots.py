@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from src.common.auth.ownership import require_rubric_for_target
 from src.common.database.connection import get_db
 from src.common.database.repositories import SnapshotRepository, TargetRepository, QuestionRepository, AnswerRepository
 from src.common.database.repositories.target_rubric_repo import TargetRubricRepository
@@ -403,6 +404,7 @@ def get_approved_questions_without_scores(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Snapshot {snapshot_id} not found"
         )
+    require_rubric_for_target(db, rubric_id, snapshot.target_id)
 
     questions = QuestionRepository.get_approved_questions_without_scores(
         db,

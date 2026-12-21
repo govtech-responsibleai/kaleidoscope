@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
-from src.common.database.repositories import JudgeRepository
+from src.common.database.repositories import JudgeRepository, TargetRubricRepository
 from src.common.llm.provider_service import get_valid_model_options, require_valid_model_for_user
 from src.common.models import (
     JudgeCreate,
@@ -46,7 +46,21 @@ def create_judge(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="rubric_id is required for user-created judges",
         )
+    rubric = TargetRubricRepository.get_by_id(db, judge_data["rubric_id"])
+    if rubric is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Rubric {judge_data['rubric_id']} not found",
+        )
+    if judge_data.get("target_id") is not None and judge_data["target_id"] != rubric.target_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Rubric {rubric.id} not found",
+        )
+    judge_data["target_id"] = rubric.target_id
     judge_data["user_id"] = user_id
+    judge_data["is_baseline"] = False
+    judge_data["is_editable"] = True
     created_judge = JudgeRepository.create(db, judge_data)
     return created_judge
 
@@ -172,6 +186,14 @@ def update_judge(
         )
 
     update_data = judge_update.model_dump(exclude_unset=True)
+    if update_data.get("rubric_id") is not None and update_data["rubric_id"] != judge.rubric_id:
+        rubric = TargetRubricRepository.get_by_id(db, update_data["rubric_id"])
+        if rubric is None or (judge.target_id is not None and rubric.target_id != judge.target_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Rubric {update_data['rubric_id']} not found",
+            )
+        update_data["target_id"] = rubric.target_id
     if "model_name" in update_data and update_data["model_name"] is not None:
         try:
             require_valid_model_for_user(db, int(judge.user_id), update_data["model_name"])

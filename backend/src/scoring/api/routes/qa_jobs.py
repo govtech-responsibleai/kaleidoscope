@@ -6,6 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
+from src.common.auth.ownership import (
+    require_qa_jobs_for_snapshot,
+    require_questions_for_target,
+)
 from src.common.database.connection import get_db
 from src.common.database.models import JobStatusEnum
 from src.common.database.repositories import (
@@ -186,6 +190,10 @@ async def start_qa_jobs(
 
     if request.snapshot_id != snapshot_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Snapshot ID mismatch between path and body")
+
+    require_questions_for_target(db, request.question_ids, snapshot.target_id)
+    if request.job_ids:
+        require_qa_jobs_for_snapshot(db, request.job_ids, snapshot_id)
 
     try:
         if request.rubric_specs is None:

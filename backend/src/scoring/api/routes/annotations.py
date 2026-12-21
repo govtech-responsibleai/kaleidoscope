@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from src.common.auth.ownership import require_rubric_for_answer
 from src.common.database.connection import get_db
-from src.common.database.models import Annotation, TargetRubric
+from src.common.database.models import Annotation
 from src.common.database.repositories import AnnotationRepository, AnswerRepository, SnapshotRepository
 from src.common.models import (
     AnnotationAnswerGroupResponse,
@@ -231,9 +232,9 @@ def upsert_annotation(
     db: Session = Depends(get_db)
 ):
     """Create or update an annotation row for an answer and rubric."""
-    _get_answer_or_404(db, answer_id)
-    rubric = db.query(TargetRubric).filter(TargetRubric.id == rubric_id).first()
-    option_value = canonicalize_rubric_option_value(rubric, data.option_value) if rubric else data.option_value
+    answer = _get_answer_or_404(db, answer_id)
+    rubric = require_rubric_for_answer(db, rubric_id, answer)
+    option_value = canonicalize_rubric_option_value(rubric, data.option_value)
 
     existing = _get_answer_annotation_row(db, answer_id, rubric_id)
 
