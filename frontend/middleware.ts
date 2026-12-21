@@ -5,10 +5,12 @@ export function middleware(request: NextRequest) {
 
   const apiUrl = process.env.NEXT_PUBLIC_API_DOMAIN || 'http://localhost:8000'
   const apiOrigin = new URL(apiUrl).origin
+  // React needs eval() in development mode only. Production never uses it.
+  const devScriptSrc = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''
 
   const cspHeader = `
     default-src 'self';
-    script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://accounts.google.com;
+    script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${devScriptSrc} https://accounts.google.com;
     style-src 'self' 'unsafe-inline' https://accounts.google.com;
     img-src 'self' blob: data:;
     font-src 'self';
