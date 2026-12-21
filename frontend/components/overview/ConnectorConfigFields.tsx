@@ -210,6 +210,11 @@ export function validateEndpointConfig(endpointType: string, config: EndpointCon
       return bodyTemplateError;
     }
   }
+  if (endpointType === "aibots") {
+    if (!String(config.api_key || "").trim() && !config.managed_api_key?.is_configured) {
+      return "Enter an API key.";
+    }
+  }
   return null;
 }
 
@@ -953,9 +958,11 @@ export default function ConnectorConfigFields({
   const renderAibotsConfig = () =>
     wrapField("API Key",
       <TextField
-        {...(!isForm && { label: "API Key", required: true })}
+        {...(!isForm && { label: "API Key", required: !config.managed_api_key?.is_configured })}
         fullWidth
         type={showApiKey ? "text" : "password"}
+        placeholder={config.managed_api_key?.is_configured ? config.managed_api_key.masked_value || "Saved key" : "Enter API key"}
+        helperText={config.managed_api_key?.is_configured ? "A key is saved. Enter a new key to replace it." : undefined}
         value={config.api_key || ""}
         onChange={(e) => onConfigField("api_key", e.target.value)}
         disabled={disabled}

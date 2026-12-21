@@ -10,6 +10,18 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 
+def managed_secret_status_key(field_name: str) -> str:
+    """Return the endpoint_config key that holds the masked secret status.
+
+    Args:
+        field_name: The managed secret field, such as "api_key".
+
+    Returns:
+        The status key, such as "managed_api_key".
+    """
+    return f"managed_{field_name}"
+
+
 class TargetHttpError(Exception):
     """Raised when a target endpoint responds with a non-success HTTP status.
 
@@ -55,9 +67,35 @@ class TargetConnector(ABC):
     endpoint (AIBots two-step chat, generic HTTP, etc.).
     """
 
+    #: Name of a config key that holds a secret, such as "api_key".
+    #: When set, the app removes the value from endpoint_config before it
+    #: saves the target, stores it encrypted, and puts it back into the
+    #: config only when the connector is built.
+    managed_secret_field: Optional[str] = None
+
     def __init__(self, endpoint_url: str, config: Dict[str, Any]):
         self.endpoint_url = endpoint_url.rstrip("/")
         self.config = config
+
+    @classmethod
+    def has_managed_secret(cls, config: dict) -> bool:
+        """Return True when config holds the secret or says a saved one exists.
+
+        Args:
+            config: The endpoint_config dict.
+
+        Returns:
+            True if the managed secret field has a value, or if the masked
+            status entry says that the target has a saved secret.
+        """
+        field_name = cls.managed_secret_field
+        if not field_name:
+            return False
+        value = config.get(field_name)
+        if isinstance(value, str) and value.strip():
+            return True
+        status = config.get(managed_secret_status_key(field_name))
+        return isinstance(status, dict) and bool(status.get("is_configured"))
 
     @classmethod
     def validate_config(cls, config: dict) -> None:

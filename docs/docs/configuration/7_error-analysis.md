@@ -33,7 +33,7 @@ The **Report** tab provides a summary view:
 
 - **Score trends** - chart showing scores across snapshots by rubric
 - **Judge alignment summary** - which judges are reliable per rubric
-- **Export** - download results as CSV for external analysis
+- **Export** - download results as CSV for external analysis. If a CSV cell starts with `=`, `+`, `-`, `@`, a tab or a carriage return, the export adds a single quote before it, so that spreadsheet programs show the cell as text. JSON exports keep the original values.
 
 ![Report page](/img/screenshots/report.png)
 

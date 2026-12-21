@@ -62,5 +62,5 @@ Optionally upload documents (PDF, DOCX, TXT, or Markdown) that describe what you
 Before creating a target, make sure you have configured at least one [LLM Provider](./1_providers.md). Kaleidoscope uses provider models to generate evaluation inputs, run judges, and create the default rubrics and judges for a new target.
 
 :::info For developers
-Kaleidoscope supports custom connectors via an extension system. Set the `KALEIDOSCOPE_EXTENSIONS` environment variable (comma-separated) to load additional connector types at startup. Each extension registers itself with the connector registry and appears as an option in the UI. See the built-in `aibots` extension for a reference implementation.
+Kaleidoscope supports custom connectors via an extension system. Set the `KALEIDOSCOPE_EXTENSIONS` environment variable (comma-separated) to load additional connector types at startup. Each extension registers itself with the connector registry and appears as an option in the UI. See the built-in `aibots` extension for a reference implementation. The `aibots` connector stores its API key encrypted in the same way as the HTTP auth secret, and the UI shows only a masked value after you save.
 :::
