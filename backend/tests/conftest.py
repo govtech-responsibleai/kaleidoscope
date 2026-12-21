@@ -91,6 +91,16 @@ def override_settings(**values):
 
 
 @pytest.fixture(autouse=True)
+def reset_login_limiter():
+    """Start each test with no recorded failed logins."""
+    from src.common.auth.login_limiter import login_limiter
+
+    login_limiter.reset()
+    yield
+    login_limiter.reset()
+
+
+@pytest.fixture(autouse=True)
 def cleanup_generated_custom_prompt_files():
     """Keep generated custom rubric prompt files isolated per test."""
     shutil.rmtree(generated_custom_prompts_dir().parent, ignore_errors=True)

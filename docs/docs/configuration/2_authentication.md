@@ -27,7 +27,7 @@ For production, do not use the dev defaults. Set strong values for `JWT_SECRET_K
 
 ```bash
 SEED_ADMIN_USERNAME=admin
-SEED_ADMIN_PASSWORD=change-me
+SEED_ADMIN_PASSWORD=change-me-to-a-long-password
 ```
 
 Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
@@ -38,8 +38,20 @@ You can also create the first admin account with the admin API:
 curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
   -H "Content-Type: application/json" \
   -H "X-Admin-Key: your-admin-key" \
-  -d '{"username": "admin", "password": "your-password", "is_admin": true}'
+  -d '{"username": "admin", "password": "your-long-password", "is_admin": true}'
 ```
+
+## Password rules
+
+Passwords for new accounts must have at least 12 characters. This applies to self-signup and to the admin create-user routes. There are no other composition rules. A shorter password gets a `422` response.
+
+## Login attempt limit
+
+The password login counts failed attempts. After 5 failed attempts for one username in 15 minutes, or 20 failed attempts from one client IP in 15 minutes, the login returns `429 Too Many Requests` with a `Retry-After` header. The header gives the number of seconds to wait. A correct login clears the failed attempts for that username.
+
+The counts are kept in the memory of the backend process. A restart clears them. If you run more than one backend process, each process keeps its own counts.
+
+The limit uses the client IP that the backend sees. If a reverse proxy is in front of the backend, configure it to pass the real client address. Otherwise all users share one IP count.
 
 ## Google Sign-In
 
@@ -77,11 +89,12 @@ The file is re-read on every signup attempt, so you can add or remove emails whi
 
 On the login page, invited users click **Sign up**, enter their email and a password, and are signed in immediately. New accounts are non-admin and receive the demo target (see below) just like Google users.
 
+The signup password must have at least 12 characters.
+
 Behaviour:
 
-- Email not in the whitelist → the signup is rejected with a clear "not invited" message.
-- Email already registered → the signup is rejected; the user should sign in instead.
-- Whitelist file missing or unreadable → **all** signups are rejected (fail closed) and the backend logs a warning that self-registration is disabled. Google Sign-In and password login are unaffected.
+- Email not in the whitelist, or email already registered: the signup is rejected with `403` and one shared message. The message tells the user to sign in if they already have an account, or to contact the organiser for an invitation. The response is the same in both cases, so it does not show whether an email is invited or registered.
+- Whitelist file missing or unreadable: **all** signups are rejected (fail closed) and the backend logs a warning that self-registration is disabled. Google Sign-In and password login are unaffected.
 
 ## Creating users
 
@@ -93,7 +106,7 @@ You can also create users with the admin API:
 curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
   -H "Content-Type: application/json" \
   -H "X-Admin-Key: your-admin-key" \
-  -d '{"username": "alice", "password": "pass123", "is_admin": false}'
+  -d '{"username": "alice", "password": "a-long-password", "is_admin": false}'
 ```
 
 Set `"is_admin": true` only for users who should manage other accounts.
