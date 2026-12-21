@@ -66,6 +66,14 @@ DEMO_TARGET_HEADERS={"Content-Type":"application/json","X-API-Key":"<secret-from
 
 These variables configure the optional starter target created for new users (Google Sign-In and self-signup). They only apply when `DEMO_TARGET_ENDPOINT` is set. See [Authentication](./2_authentication.md#initial-demo-target-for-new-users) for details.
 
+## Development Mode
+
+```bash
+DEV_MODE=false
+```
+
+By default (`DEV_MODE=false`), target endpoints must use public addresses. Kaleidoscope refuses loopback, private, link-local, cloud metadata, and other reserved addresses. Set `DEV_MODE=true` to allow these addresses, for example to test a chatbot on `localhost` or on an internal host. Do not turn on `DEV_MODE` in a shared or production deployment. See [Connect Your Target](./3_connect-your-target.md#allowed-endpoint-addresses).
+
 ## LLM Provider Keys
 
 ```bash
