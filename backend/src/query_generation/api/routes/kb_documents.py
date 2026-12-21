@@ -3,7 +3,8 @@ API routes for Knowledge Base Document management.
 """
 
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
@@ -15,6 +16,7 @@ from src.common.models import (
     KBCompiledTextResponse
 )
 from src.common.services import DocumentProcessor
+from src.common.services.upload_guard import check_content_length, read_upload_limited
 
 router = APIRouter()
 
@@ -26,16 +28,19 @@ router = APIRouter()
 )
 async def upload_kb_document(
     target_id: int,
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
     """
     Upload and process a knowledge base document for a target.
 
-    Supported file types: PDF, DOCX, TXT, MD
+    Supported file types: PDF, DOCX, TXT, MD. Files over 25 MB are rejected.
+    Parsing runs in a worker thread so that it does not block the event loop.
 
     Args:
         target_id: Target ID
+        request: Incoming request, used to check Content-Length
         file: File to upload
         db: Database session
 
@@ -43,8 +48,11 @@ async def upload_kb_document(
         Created KB document
 
     Raises:
-        HTTPException: If target not found or file type not supported
+        HTTPException: 404 if target not found, 413 if the file is too large,
+            400 if the file type is not supported or a parsing limit is passed
     """
+    check_content_length(request)
+
     # Check if target exists
     target = TargetRepository.get_by_id(db, target_id)
     if not target:
@@ -53,13 +61,14 @@ async def upload_kb_document(
             detail=f"Target {target_id} not found"
         )
 
-    # Read file content
-    file_content = await file.read()
+    # Read file content in chunks, up to the size limit
+    file_content = await read_upload_limited(file)
     file_size = len(file_content)
 
-    # Process document based on type
+    # Process document based on type, off the event loop
     try:
-        processed_text, page_count = DocumentProcessor.process_document(
+        processed_text, page_count = await run_in_threadpool(
+            DocumentProcessor.process_document,
             file_content=file_content,
             content_type=file.content_type or "application/octet-stream",
             filename=file.filename or "unknown"
