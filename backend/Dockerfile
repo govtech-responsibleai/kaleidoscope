@@ -6,13 +6,18 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y \
     postgresql-client \
-    wget \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN wget --no-check-certificate -q -O /usr/local/share/ca-certificates/Cloudflare_CA.crt \
-    https://seed-general-public-files.s3.ap-southeast-1.amazonaws.com/seed-cloudflare-root-certs/Cloudflare_CA.pem \
-    && update-ca-certificates
+# Builds on the corporate network go through a proxy that replaces TLS
+# certificates. Without its root CA, uv and the Hugging Face download below fail
+# with SSL: CERTIFICATE_VERIFY_FAILED. The CA file is committed in certs/, so the
+# build does not download it. To update the file, run from backend/:
+#   curl -fsSL -o certs/Cloudflare_CA.crt https://seed-general-public-files.s3.ap-southeast-1.amazonaws.com/seed-cloudflare-root-certs/Cloudflare_CA.pem
+#   openssl x509 -in certs/Cloudflare_CA.crt -noout -subject -enddate -fingerprint -sha256
+# Then check the subject and the fingerprint before you commit the new file.
+COPY certs/Cloudflare_CA.crt /usr/local/share/ca-certificates/Cloudflare_CA.crt
+RUN update-ca-certificates
 
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 ENV NLTK_DATA=/usr/local/share/nltk_data
