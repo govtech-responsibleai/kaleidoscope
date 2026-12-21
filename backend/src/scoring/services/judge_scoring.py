@@ -4,7 +4,7 @@ Service for scoring answers using LLM judges.
 
 import copy
 import logging
-from typing import Callable, List
+from typing import Any, Callable, List
 from sqlalchemy.orm import Session
 
 from src.common.concurrency import gather_with_concurrency
@@ -22,7 +22,7 @@ from src.common.database.repositories.target_rubric_repo import TargetRubricRepo
 from src.common.llm import LLMClient, CostTracker
 from src.common.llm.provider_service import resolve_model_runtime_config_for_target
 from src.common.prompts import render_template
-from src.common.prompts.template_loader import get_loader
+from src.common.prompts.template_loader import PromptRenderError, get_loader
 from src.common.models import ClaimJudgmentResult, RubricJudgmentResult
 from src.rubric.services.prompt_files import resolve_rubric_prompt_text
 from src.rubric.services.system_rubrics import negative_option_for_rubric
@@ -188,6 +188,30 @@ class AnswerJudge:
             if raise_on_error:
                 raise
 
+    def _render_rubric_prompt(self, loader: Any, template: str, **variables: Any) -> str:
+        """
+        Render a rubric judge prompt in the sandboxed string environment.
+
+        Args:
+            loader: Prompt template loader.
+            template: Judge prompt template text.
+            **variables: Variables for the template.
+
+        Returns:
+            Rendered prompt string.
+
+        Raises:
+            ValueError: If the template cannot be rendered. The scoring of this
+                answer fails with this error. Other answers continue.
+        """
+        try:
+            return loader.render_from_string(template, **variables)
+        except PromptRenderError as e:
+            raise ValueError(
+                f"Judge prompt for rubric {self.rubric_id} could not be rendered. "
+                f"Use only plain text and the documented placeholders. Details: {e}"
+            ) from e
+
     def _apply_english_output_directive(self, prompt: str) -> str:
         """
         Append a fixed "respond in English" directive to a rendered judge prompt.
@@ -281,7 +305,8 @@ class AnswerJudge:
         # --- LLM phase: no session open while awaiting the judge calls ---
         tasks = []
         for claim_id, claim_text in claim_snaps:
-            prompt = get_loader().render_from_string(
+            prompt = self._render_rubric_prompt(
+                get_loader(),
                 rubric_prompt,
                 question_text=self.question_text,
                 answer_text=self.answer_content,
@@ -424,7 +449,8 @@ class AnswerJudge:
         prompt_template = self.rubric_prompt_text
         if prompt_template:
             loader = get_loader()
-            prompt = loader.render_from_string(
+            prompt = self._render_rubric_prompt(
+                loader,
                 prompt_template,
                 Question=self.question_text,
                 Answer=self.answer_content,

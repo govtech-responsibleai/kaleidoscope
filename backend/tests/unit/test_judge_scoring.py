@@ -524,6 +524,37 @@ class TestAnswerJudgeErrors:
 
     @pytest.mark.asyncio
     @patch('src.scoring.services.judge_scoring.LLMClient')
+    async def test_response_level_rejected_prompt_fails_answer_scoring(
+        self, mock_llm_class, test_db, test_db_factory, sample_qa_job, sample_judge_response_level, sample_rubric, tmp_path
+    ):
+        """A rubric prompt that reaches for Python internals fails this job with a clear error and runs nothing."""
+        marker = tmp_path / "marker"
+        sample_rubric.judge_prompt = (
+            "{{ Question }}{{ Answer }}"
+            f"{{{{ cycler.__init__.__globals__.os.system('touch {marker}') }}}}"
+        )
+        sample_qa_job.judge_id = sample_judge_response_level.id
+        test_db.commit()
+
+        mock_llm_instance = MagicMock()
+        mock_llm_instance.generate_structured_async = AsyncMock()
+        mock_llm_class.return_value = mock_llm_instance
+
+        with patch(
+            'src.scoring.services.judge_scoring.resolve_rubric_prompt_text',
+            side_effect=lambda rubric: rubric.judge_prompt,
+        ):
+            scorer = AnswerJudge(test_db_factory, sample_qa_job.id)
+            await scorer.score()
+
+        assert not marker.exists()
+        mock_llm_instance.generate_structured_async.assert_not_called()
+        test_db.refresh(sample_qa_job)
+        assert sample_qa_job.status == JobStatusEnum.failed
+        assert f"Judge prompt for rubric {sample_rubric.id} could not be rendered" in sample_qa_job.error_message
+
+    @pytest.mark.asyncio
+    @patch('src.scoring.services.judge_scoring.LLMClient')
     async def test_response_level_falls_back_to_default_template_when_prompt_missing(
         self, mock_llm_class, test_db, test_db_factory, sample_qa_job, sample_judge_response_level, sample_rubric
     ):
