@@ -132,3 +132,18 @@ class TestPersonaGenerationAPI:
 
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
+
+
+class TestNemotronSampleAPI:
+    """Integration tests for the Nemotron sampling request limits."""
+
+    def test_sample_size_over_limit_returns_422(self, test_client, sample_target):
+        """A sample size over the maximum is rejected before any work starts."""
+        from src.common.limits import MAX_NEMOTRON_SAMPLE_SIZE
+
+        response = test_client.post(
+            "/api/v1/personas/sample-nemotron",
+            json={"target_id": sample_target.id, "n": MAX_NEMOTRON_SAMPLE_SIZE + 1},
+        )
+
+        assert response.status_code == 422

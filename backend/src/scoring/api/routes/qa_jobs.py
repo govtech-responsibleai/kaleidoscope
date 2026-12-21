@@ -1,9 +1,10 @@
 """API routes for QA Job management and execution."""
 
 import asyncio
+import logging
+import threading
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
@@ -32,6 +33,9 @@ from src.scoring.services.qa_job_processor import (
     create_all_jobs,
     run_qajobs_phased,
 )
+from src.scoring.services.qa_run_limiter import qa_run_limiter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -179,6 +183,10 @@ async def start_qa_jobs(
 
     Creates ONE job per question with rubric_specs embedded. Processes in background:
     Phase 1 generates answers, Phase 2+3 scores all rubrics in parallel.
+
+    The run executes on its own thread, so it does not hold a request worker.
+    Concurrent runs are limited per user and in total. When a limit is full,
+    the route returns HTTP 429 and creates no jobs.
     """
     snapshot = SnapshotRepository.get_by_id(db, snapshot_id)
     if not snapshot:
@@ -230,6 +238,11 @@ async def start_qa_jobs(
             },
         ) from exc
 
+    user_id = db.info.get("current_user_id")
+    limit_message = qa_run_limiter.try_acquire(user_id)
+    if limit_message:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=limit_message)
+
     try:
         jobs = create_all_jobs(
             db=db,
@@ -239,19 +252,31 @@ async def start_qa_jobs(
             job_ids=request.job_ids,
         )
     except Exception as e:
+        qa_run_limiter.release(user_id)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to create jobs: {str(e)}")
 
-    async def runner():
-        def sync_work():
+    def run_in_own_thread() -> None:
+        try:
             asyncio.run(run_qajobs_phased(
                 snapshot_id=snapshot_id,
                 question_ids=request.question_ids,
                 all_jobs=jobs,
                 rubric_specs=rubric_specs_dicts,
             ))
-        await run_in_threadpool(sync_work)
+        except Exception:
+            logger.exception("QA run for snapshot %s failed", snapshot_id)
+        finally:
+            qa_run_limiter.release(user_id)
 
-    asyncio.create_task(runner())
+    try:
+        threading.Thread(
+            target=run_in_own_thread,
+            name=f"qa-run-snapshot-{snapshot_id}",
+            daemon=True,
+        ).start()
+    except Exception:
+        qa_run_limiter.release(user_id)
+        raise
 
     return jobs
 
