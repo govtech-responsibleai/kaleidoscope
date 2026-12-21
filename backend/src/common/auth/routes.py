@@ -1,15 +1,16 @@
 """Auth routes for login and user management."""
 
+import hmac
 import logging
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2.id_token import verify_oauth2_token
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.common.config import get_settings
 from src.common.database.connection import get_db
@@ -17,11 +18,24 @@ from src.common.database.repositories.user_repo import UserRepository
 from src.common.auth.utils import verify_password, create_access_token, hash_password
 from src.common.auth.dependencies import require_admin
 from src.common.auth.demo_target_seed import seed_demo_target
+from src.common.auth.login_limiter import login_limiter
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 settings = get_settings()
+
+MIN_PASSWORD_LENGTH = 12
+
+# Bcrypt hash of a random value that is not stored anywhere. Login checks the
+# password against it when the user has no password hash, so that every
+# failed login does the same amount of work.
+_DUMMY_PASSWORD_HASH = "$2b$12$0Lr.glTDqCQjW19ELll9w.LPavjeR9Qh2pcxPTaWR6pcw9rCWXi16"
+
+SIGNUP_REJECTED_DETAIL = (
+    "Unable to sign up with this email. If you already have an account, sign in. "
+    "Otherwise, contact the organiser for an invitation."
+)
 
 
 class TokenResponse(BaseModel):
@@ -35,7 +49,7 @@ class TokenResponse(BaseModel):
 class CreateUserRequest(BaseModel):
     """Request model for creating a user."""
     username: str
-    password: str
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH)
     is_admin: bool = False
 
 
@@ -47,7 +61,7 @@ class GoogleLoginRequest(BaseModel):
 class SignupRequest(BaseModel):
     """Request model for whitelist-gated self-signup."""
     email: str
-    password: str
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH)
 
 
 class CreateUserResponse(BaseModel):
@@ -111,23 +125,60 @@ def _signup_whitelist() -> Optional[set[str]]:
     return emails
 
 
+def _admin_key_matches(provided: str) -> bool:
+    """Compare an X-Admin-Key value with the configured key in constant time.
+
+    Args:
+        provided: The header value from the request.
+
+    Returns:
+        True if the value matches the configured admin key.
+    """
+    expected = settings.admin_api_key or ""
+    if not expected:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
 @router.post("/login", response_model=TokenResponse)
 def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
     """Login with username and password.
 
+    Failed attempts are counted per username and per client IP. When a
+    limit is reached, the route returns 429 until the window moves on.
+
     Args:
+        request: Incoming request, used for the client IP.
         form_data: OAuth2 form with username and password.
         db: Database session.
 
     Returns:
         Access token with user metadata.
+
+    Raises:
+        HTTPException: 429 if too many attempts failed recently; 401 if the
+            credentials are wrong or the account is disabled.
     """
+    client_ip = request.client.host if request.client else None
+    retry_after = login_limiter.retry_after(form_data.username, client_ip)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user = UserRepository.get_by_username(db, form_data.username)
 
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    # Always run one bcrypt check, also when the user does not exist.
+    stored_hash = user.hashed_password if user and user.hashed_password else None
+    password_ok = verify_password(form_data.password, stored_hash or _DUMMY_PASSWORD_HASH)
+
+    if not user or not stored_hash or not password_ok:
+        login_limiter.record_failure(form_data.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -230,8 +281,9 @@ def signup(
         A token response with the issued JWT.
 
     Raises:
-        HTTPException: 403 if self-registration is disabled or the email is not
-            whitelisted; 400 if an account with the email already exists.
+        HTTPException: 403 if self-registration is disabled. 403 with one
+            shared message if the email is not whitelisted or already has an
+            account, so the response does not show which case applies.
     """
     email = request.email.strip().lower()
 
@@ -243,16 +295,10 @@ def signup(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Self-registration is not available.",
         )
-    if email not in whitelist:
+    if email not in whitelist or UserRepository.get_by_username(db, email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This email has not been invited to sign up.",
-        )
-
-    if UserRepository.get_by_username(db, email):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="An account with this email already exists.",
+            detail=SIGNUP_REJECTED_DETAIL,
         )
 
     user = UserRepository.create(db, email, hash_password(request.password), is_admin=False)
@@ -273,7 +319,7 @@ def create_user(
     db: Session = Depends(get_db),
 ):
     """Create a new user (admin only, X-Admin-Key auth)."""
-    if x_admin_key != settings.admin_api_key:
+    if not _admin_key_matches(x_admin_key):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid admin key"
@@ -321,7 +367,7 @@ def delete_user(
     db: Session = Depends(get_db),
 ):
     """Delete a user (admin only via X-Admin-Key)."""
-    if x_admin_key != settings.admin_api_key:
+    if not _admin_key_matches(x_admin_key):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid admin key"

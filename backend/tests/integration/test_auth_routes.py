@@ -256,7 +256,7 @@ class TestSignupEndpoint:
         ):
             response = auth_client.post(
                 "/api/v1/auth/signup",
-                json={"email": "newbie@partner.org", "password": "s3cret-pw"},
+                json={"email": "newbie@partner.org", "password": "long-enough-pw"},
             )
 
         assert response.status_code == 200
@@ -283,48 +283,60 @@ class TestSignupEndpoint:
         with override_settings(signup_whitelist_path=str(whitelist)):
             response = auth_client.post(
                 "/api/v1/auth/signup",
-                json={"email": "alice@example.com", "password": "pw"},
+                json={"email": "alice@example.com", "password": "long-enough-pw"},
             )
 
         assert response.status_code == 200
 
-    def test_non_whitelisted_email_returns_403_and_creates_no_user(
-        self, auth_client, test_db_factory, tmp_path
+    def test_uninvited_and_registered_emails_get_the_same_response(
+        self, auth_client, test_db, test_db_factory, tmp_path
     ):
-        """An email absent from the whitelist is rejected with 403."""
-        whitelist = tmp_path / "signup_whitelist.txt"
-        whitelist.write_text("someone@partner.org\n", encoding="utf-8")
-
-        with override_settings(signup_whitelist_path=str(whitelist)):
-            response = auth_client.post(
-                "/api/v1/auth/signup",
-                json={"email": "stranger@evil.com", "password": "pw"},
-            )
-
-        assert response.status_code == 403
-        assert "not been invited" in response.json()["detail"]
-
-        db = test_db_factory()
-        try:
-            assert db.query(User).filter(User.username == "stranger@evil.com").count() == 0
-        finally:
-            db.close()
-
-    def test_duplicate_email_returns_400(self, auth_client, test_db, tmp_path):
-        """Signing up an already-registered email returns 400."""
+        """An email off the whitelist and a registered email get one shared 403 response."""
         whitelist = tmp_path / "signup_whitelist.txt"
         whitelist.write_text("dup@partner.org\n", encoding="utf-8")
         test_db.add(User(username="dup@partner.org", hashed_password="x", is_active=True))
         test_db.commit()
 
         with override_settings(signup_whitelist_path=str(whitelist)):
-            response = auth_client.post(
+            uninvited = auth_client.post(
                 "/api/v1/auth/signup",
-                json={"email": "dup@partner.org", "password": "pw"},
+                json={"email": "stranger@evil.com", "password": "long-enough-pw"},
+            )
+            registered = auth_client.post(
+                "/api/v1/auth/signup",
+                json={"email": "dup@partner.org", "password": "long-enough-pw"},
             )
 
-        assert response.status_code == 400
-        assert "already exists" in response.json()["detail"]
+        assert uninvited.status_code == 403
+        assert registered.status_code == 403
+        assert uninvited.json() == registered.json()
+
+        db = test_db_factory()
+        try:
+            assert db.query(User).filter(User.username == "stranger@evil.com").count() == 0
+            assert db.query(User).filter(User.username == "dup@partner.org").count() == 1
+        finally:
+            db.close()
+
+    def test_short_password_returns_422_and_creates_no_user(
+        self, auth_client, test_db_factory, tmp_path
+    ):
+        """A password shorter than 12 characters is rejected."""
+        whitelist = tmp_path / "signup_whitelist.txt"
+        whitelist.write_text("newbie@partner.org\n", encoding="utf-8")
+
+        with override_settings(signup_whitelist_path=str(whitelist)):
+            response = auth_client.post(
+                "/api/v1/auth/signup",
+                json={"email": "newbie@partner.org", "password": "short-pw"},
+            )
+
+        assert response.status_code == 422
+        db = test_db_factory()
+        try:
+            assert db.query(User).filter(User.username == "newbie@partner.org").count() == 0
+        finally:
+            db.close()
 
     def test_missing_whitelist_fails_closed_and_warns(
         self, auth_client, tmp_path, caplog
@@ -336,7 +348,7 @@ class TestSignupEndpoint:
             with caplog.at_level("WARNING", logger="src.common.auth.routes"):
                 response = auth_client.post(
                     "/api/v1/auth/signup",
-                    json={"email": "anyone@partner.org", "password": "pw"},
+                    json={"email": "anyone@partner.org", "password": "long-enough-pw"},
                 )
 
         assert response.status_code == 403
@@ -354,7 +366,7 @@ class TestCreateUserEndpoint:
 
         response = auth_client.post(
             "/api/v1/auth/admin/create-user",
-            json={"username": "newuser", "password": "newpassword", "is_admin": False},
+            json={"username": "newuser", "password": "new-user-password", "is_admin": False},
             headers={"X-Admin-Key": settings.admin_api_key}
         )
 
@@ -370,7 +382,7 @@ class TestCreateUserEndpoint:
 
         response = auth_client.post(
             "/api/v1/auth/admin/create-user",
-            json={"username": "newadmin", "password": "adminpass", "is_admin": True},
+            json={"username": "newadmin", "password": "admin-user-password", "is_admin": True},
             headers={"X-Admin-Key": settings.admin_api_key}
         )
 
@@ -391,7 +403,7 @@ class TestCreateUserEndpoint:
         ):
             response = auth_client.post(
                 "/api/v1/auth/admin/create-user",
-                json={"username": "seeded", "password": "pw", "is_admin": False},
+                json={"username": "seeded", "password": "long-enough-pw", "is_admin": False},
                 headers={"X-Admin-Key": settings.admin_api_key},
             )
 
@@ -407,7 +419,7 @@ class TestCreateUserEndpoint:
         """Test creating user with invalid admin key returns 403."""
         response = auth_client.post(
             "/api/v1/auth/admin/create-user",
-            json={"username": "newuser", "password": "newpassword"},
+            json={"username": "newuser", "password": "new-user-password"},
             headers={"X-Admin-Key": "invalid-key"}
         )
 
@@ -418,16 +430,31 @@ class TestCreateUserEndpoint:
         """Test creating user without admin key returns 422."""
         response = auth_client.post(
             "/api/v1/auth/admin/create-user",
-            json={"username": "newuser", "password": "newpassword"}
+            json={"username": "newuser", "password": "new-user-password"}
         )
 
         assert response.status_code == 422  # Missing required header
+
+    def test_create_user_with_short_password_returns_422(self, auth_client, test_db_factory):
+        """A password shorter than 12 characters is rejected."""
+        response = auth_client.post(
+            "/api/v1/auth/admin/create-user",
+            json={"username": "shortpw", "password": "short"},
+            headers={"X-Admin-Key": settings.admin_api_key}
+        )
+
+        assert response.status_code == 422
+        db = test_db_factory()
+        try:
+            assert db.query(User).filter(User.username == "shortpw").count() == 0
+        finally:
+            db.close()
 
     def test_create_duplicate_username_returns_400(self, auth_client, test_user):
         """Test creating user with existing username returns 400."""
         response = auth_client.post(
             "/api/v1/auth/admin/create-user",
-            json={"username": "testuser", "password": "anypassword"},
+            json={"username": "testuser", "password": "any-long-password"},
             headers={"X-Admin-Key": settings.admin_api_key}
         )
 
