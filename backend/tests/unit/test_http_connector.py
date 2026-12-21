@@ -3,7 +3,7 @@ Unit tests for the generic HTTP connector.
 """
 
 import pytest
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -51,28 +51,17 @@ class TestHttpConnector:
         """Default body sends {"prompt": "<text>"}."""
         conn = self._make_connector()
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"output": "The answer is 42"}
+        send = AsyncMock(return_value=httpx.Response(200, json={"output": "The answer is 42"}))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             result = await conn.send_message("What is the meaning of life?")
-        finally:
-            httpx.AsyncClient = original
 
         assert isinstance(result, ConnectorResponse)
         assert result.content == "The answer is 42"
 
         # Verify the request was made with default body
-        mock_client.request.assert_called_once()
-        call_kwargs = mock_client.request.call_args
+        send.assert_awaited_once()
+        call_kwargs = send.call_args
         assert call_kwargs.kwargs["json"] == {"prompt": "What is the meaning of life?"}
 
     @pytest.mark.asyncio
@@ -86,27 +75,16 @@ class TestHttpConnector:
             response_content_path="choices.0.message.content",
         )
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
+        send = AsyncMock(return_value=httpx.Response(200, json={
             "choices": [{"message": {"content": "response text"}}]
-        }
+        }))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             result = await conn.send_message("Hello")
-        finally:
-            httpx.AsyncClient = original
 
         assert result.content == "response text"
 
-        call_kwargs = mock_client.request.call_args
+        call_kwargs = send.call_args
         expected_body = {
             "messages": [{"role": "user", "content": "Hello"}],
             "temperature": 0.5,
@@ -120,23 +98,12 @@ class TestHttpConnector:
             headers={"Authorization": "Bearer my-token", "X-Custom": "val"},
         )
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"output": "ok"}
+        send = AsyncMock(return_value=httpx.Response(200, json={"output": "ok"}))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             await conn.send_message("test")
-        finally:
-            httpx.AsyncClient = original
 
-        call_kwargs = mock_client.request.call_args
+        call_kwargs = send.call_args
         assert call_kwargs.kwargs["headers"]["Authorization"] == "Bearer my-token"
         assert call_kwargs.kwargs["headers"]["X-Custom"] == "val"
 
@@ -152,25 +119,14 @@ class TestHttpConnector:
             },
         )
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
+        send = AsyncMock(return_value=httpx.Response(200, json={
             "result": {"text": "answer", "model": "gpt-4"},
             "usage": {"prompt_tokens": 10, "completion_tokens": 20},
             "choices": [{"finish_reason": "stop"}],
-        }
+        }))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             result = await conn.send_message("test")
-        finally:
-            httpx.AsyncClient = original
 
         assert result.content == "answer"
         assert result.model == "gpt-4"
@@ -184,21 +140,10 @@ class TestHttpConnector:
             metadata_fields={"present": "output", "missing": "does.not.exist"},
         )
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"output": "hello"}
+        send = AsyncMock(return_value=httpx.Response(200, json={"output": "hello"}))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             result = await conn.send_message("test")
-        finally:
-            httpx.AsyncClient = original
 
         assert result.metadata["present"] == "hello"
         assert "missing" not in result.metadata
@@ -208,9 +153,7 @@ class TestHttpConnector:
         """retrieved_context_path is normalized into answer-compatible rag_citations."""
         conn = self._make_connector(retrieved_context_path="rag.chunks")
 
-        mock_response = Mock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
+        send = AsyncMock(return_value=httpx.Response(200, json={
             "output": "hello",
             "rag": {
                 "chunks": [
@@ -218,19 +161,10 @@ class TestHttpConnector:
                     {"source": "faq.md", "text": "chunk two"},
                 ]
             },
-        }
+        }))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             result = await conn.send_message("test")
-        finally:
-            httpx.AsyncClient = original
 
         assert result.metadata["rag_citations"] == [{
             "id": "rag.chunks",
@@ -285,25 +219,45 @@ class TestHttpConnector:
         """4xx response raises TargetHttpError carrying status_code, body, headers."""
         conn = self._make_connector()
 
-        mock_response = Mock()
-        mock_response.status_code = 422
-        mock_response.text = '{"error": "invalid payload", "detail": "field X missing"}'
-        mock_response.headers = {"content-type": "application/json"}
+        send = AsyncMock(return_value=httpx.Response(
+            422,
+            text='{"error": "invalid payload", "detail": "field X missing"}',
+            headers={"content-type": "application/json"},
+        ))
 
-        mock_client = MagicMock()
-        mock_client.request = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.common.connectors.http.send_target_request", send):
             with pytest.raises(TargetHttpError) as exc_info:
                 await conn.send_message("test")
-        finally:
-            httpx.AsyncClient = original
 
         err = exc_info.value
         assert err.status_code == 422
         assert "invalid payload" in err.body
         assert err.headers["content-type"] == "application/json"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("configured, expected", [
+        (None, 60.0),
+        (0, 1.0),
+        (3600, 120.0),
+        (15, 15.0),
+    ])
+    async def test_timeout_is_clamped(self, configured, expected):
+        """The configured timeout is clamped to 1 to 120 seconds."""
+        conn = self._make_connector(timeout=configured)
+        send = AsyncMock(return_value=httpx.Response(200, json={"output": "ok"}))
+
+        with patch("src.common.connectors.http.send_target_request", send):
+            await conn.send_message("test")
+
+        assert send.call_args.kwargs["timeout"] == expected
+
+    @pytest.mark.asyncio
+    async def test_send_message_refuses_metadata_address(self, mock_target_dns):
+        """Answer generation does not call a host that resolves to a metadata address."""
+        from src.common.connectors.outbound import TargetUrlError
+
+        mock_target_dns[:] = ["169.254.169.254"]
+        conn = HttpConnector("http://metadata.example.com/computeMetadata/v1/", {"response_content_path": "output"})
+
+        with pytest.raises(TargetUrlError):
+            await conn.send_message("test")

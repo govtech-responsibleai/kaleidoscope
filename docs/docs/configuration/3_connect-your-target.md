@@ -38,9 +38,29 @@ If your endpoint requires an API key, Kaleidoscope supports three presets:
 
 Secrets are encrypted at rest and masked in the UI after saving.
 
+Kaleidoscope sends a saved secret only to the scheme, host, and port of the saved endpoint. If you change the endpoint to a different host, port, or scheme, enter the secret again. If you change only the path, Kaleidoscope keeps the saved secret.
+
+### Allowed Endpoint Addresses
+
+The endpoint URL must start with `http://` or `https://`. Before each call, Kaleidoscope looks up the host name and checks every address that it returns. The call goes to the address that passed the check.
+
+By default, Kaleidoscope refuses endpoints that use these addresses:
+
+- Loopback addresses, such as `localhost`, `127.0.0.1`, and `::1`
+- Private network addresses, such as `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, and IPv6 unique local addresses (`fc00::/7`)
+- Link-local addresses (`169.254.0.0/16` and `fe80::/10`), which include cloud metadata services
+- Unspecified, shared, multicast, and other reserved addresses
+
+If you save or test an endpoint that uses one of these addresses, you get a `400` error that explains the problem. To call a target on your own machine or on a private network during development, set `DEV_MODE=true`. See [Environment Variables](./2_environment-variables.md#development-mode).
+
+Kaleidoscope does not follow redirects from the target. Each call has these limits:
+
+- The connector `timeout` is clamped to between 1 and 120 seconds. The default is 60 seconds. The timeout is also the total time allowed for the call.
+- The response body can be at most 5 MB.
+
 ## Testing Your Connection
 
-Start by clicking **Probe Endpoint** to send a test input and inspect the raw response from your target - status code, headers, and full JSON body. This helps you understand the shape of the response so you can define your extraction paths.
+Start by clicking **Probe Endpoint** to send a test input and inspect the raw response from your target, with its status code and JSON body. If the target returns an error, the probe shows the status code and the first 4000 characters of the error body. This helps you understand the shape of the response so you can define your extraction paths.
 
 Once you can see your target's response structure, you need to tell Kaleidoscope where to find the outputs using dot-notation paths:
 

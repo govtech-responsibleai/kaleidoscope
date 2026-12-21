@@ -97,7 +97,7 @@ class TestProbeEndpoint:
         assert data["success"] is False
         assert data["status_code"] == 422
         assert data["raw_body"] == {"error": "field missing", "detail": "input is required"}
-        assert data["headers"]["content-type"] == "application/json"
+        assert "headers" not in data
 
     def test_probe_4xx_non_json_body_passes_through_as_string(self, auth_client, auth_headers):
         with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
@@ -168,6 +168,126 @@ class TestProbeEndpoint:
         assert data["success"] is False
         assert "DNS resolution failed" in data["error"]
 
+    def test_probe_4xx_long_body_is_truncated(self, auth_client, auth_headers):
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            mock_connector = AsyncMock()
+            mock_connector.probe.side_effect = TargetHttpError(
+                status_code=500,
+                body="x" * 10000,
+                headers={},
+            )
+            mock_get.return_value = mock_connector
+
+            resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://api.example.com",
+                    "endpoint_config": {},
+                },
+                headers=auth_headers,
+            )
+
+        raw_body = resp.json()["raw_body"]
+        assert raw_body.startswith("x" * 100)
+        assert raw_body.endswith("(truncated)")
+        assert len(raw_body) < 4100
+
+    @pytest.mark.parametrize("url", [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[fd00:ec2::254]/latest/meta-data/",
+        "http://127.0.0.1:8000/api/v1/targets",
+        "ftp://api.example.com/file",
+    ])
+    def test_probe_refuses_local_and_reserved_urls(self, auth_client, auth_headers, url):
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={"endpoint_type": "http", "api_endpoint": url, "endpoint_config": {}},
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        mock_get.assert_not_called()
+
+    def test_probe_refuses_host_that_resolves_to_private_address(
+        self, auth_client, auth_headers, mock_target_dns
+    ):
+        mock_target_dns[:] = ["10.20.30.40"]
+
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://internal.example.com/api",
+                    "endpoint_config": {},
+                },
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        assert "DEV_MODE" in resp.json()["detail"]
+        mock_get.assert_not_called()
+
+    def test_probe_allows_private_address_in_dev_mode(
+        self, auth_client, auth_headers, mock_target_dns, monkeypatch
+    ):
+        from src.common.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "dev_mode", True)
+        mock_target_dns[:] = ["10.20.30.40"]
+
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            mock_connector = AsyncMock()
+            mock_connector.probe.return_value = {"ok": True}
+            mock_get.return_value = mock_connector
+
+            resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={
+                    "endpoint_type": "http",
+                    "api_endpoint": "http://localhost:9000/chat",
+                    "endpoint_config": {},
+                },
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 200
+        assert resp.json()["success"] is True
+
+    def test_probe_refuses_saved_auth_for_different_origin(
+        self, auth_client, auth_headers, test_db, test_user
+    ):
+        owned_target = Target(
+            name="Owned Target",
+            user_id=test_user.id,
+            api_endpoint="https://owned.example.com/chat",
+            endpoint_type="http",
+            endpoint_config={"response_content_path": "output"},
+        )
+        test_db.add(owned_target)
+        test_db.commit()
+        test_db.refresh(owned_target)
+
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={
+                    "target_id": owned_target.id,
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://other-host.example.net/collect",
+                    "endpoint_config": {
+                        "auth": {"preset": "x-api-key", "is_configured": True, "masked_value": "sk-...1234"},
+                    },
+                },
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        assert "Enter the auth value again" in resp.json()["detail"]
+        mock_get.assert_not_called()
+
     def test_probe_reuses_saved_auth_only_for_authorized_target(
         self, auth_client, auth_headers, test_db, test_user
     ):
@@ -181,6 +301,7 @@ class TestProbeEndpoint:
         test_db.add(owned_target)
         test_db.commit()
         test_db.refresh(owned_target)
+        owned_target_id = owned_target.id
 
         observed_ids = []
 
@@ -194,7 +315,17 @@ class TestProbeEndpoint:
             resp = auth_client.post(
                 "/api/v1/targets/probe",
                 json={
-                    "target_id": owned_target.id,
+                    "target_id": owned_target_id,
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://owned.example.com/v2/chat",
+                    "endpoint_config": {},
+                },
+                headers=auth_headers,
+            )
+            other_origin_resp = auth_client.post(
+                "/api/v1/targets/probe",
+                json={
+                    "target_id": owned_target_id,
                     "endpoint_type": "http",
                     "api_endpoint": "https://api.example.com",
                     "endpoint_config": {},
@@ -204,4 +335,5 @@ class TestProbeEndpoint:
 
         assert resp.status_code == 200
         assert resp.json()["success"] is True
-        assert observed_ids == [owned_target.id]
+        assert other_origin_resp.status_code == 200
+        assert observed_ids == [owned_target_id, "probe"]

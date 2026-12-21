@@ -154,6 +154,8 @@ class TestTestConnectionEndpoint:
         test_db.add(other_target)
         test_db.commit()
         test_db.refresh(other_target)
+        owned_target_id = owned_target.id
+        other_target_id = other_target.id
 
         observed_ids = []
 
@@ -170,9 +172,9 @@ class TestTestConnectionEndpoint:
             owned_resp = auth_client.post(
                 "/api/v1/targets/test-connection",
                 json={
-                    "target_id": owned_target.id,
+                    "target_id": owned_target_id,
                     "endpoint_type": "http",
-                    "api_endpoint": "https://api.example.com",
+                    "api_endpoint": "https://owned.example.com/v1/chat",
                     "endpoint_config": {"response_content_path": "output"},
                 },
                 headers=auth_headers,
@@ -180,9 +182,9 @@ class TestTestConnectionEndpoint:
             other_resp = auth_client.post(
                 "/api/v1/targets/test-connection",
                 json={
-                    "target_id": other_target.id,
+                    "target_id": other_target_id,
                     "endpoint_type": "http",
-                    "api_endpoint": "https://api.example.com",
+                    "api_endpoint": "https://other.example.com",
                     "endpoint_config": {"response_content_path": "output"},
                 },
                 headers=auth_headers,
@@ -190,4 +192,22 @@ class TestTestConnectionEndpoint:
 
         assert owned_resp.status_code == 200
         assert other_resp.status_code == 200
-        assert observed_ids == [owned_target.id, "test"]
+        assert observed_ids == [owned_target_id, "test"]
+
+    def test_refuses_private_endpoint_address(self, auth_client, auth_headers, mock_target_dns):
+        mock_target_dns[:] = ["192.168.1.20"]
+
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            resp = auth_client.post(
+                "/api/v1/targets/test-connection",
+                json={
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://intranet.example.com/chat",
+                    "endpoint_config": {"response_content_path": "output"},
+                },
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        assert "private" in resp.json()["detail"]
+        mock_get.assert_not_called()

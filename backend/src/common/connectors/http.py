@@ -6,11 +6,12 @@ import json
 import logging
 from typing import Any, Dict
 
-import httpx
-
 from src.common.connectors.base import ConnectorResponse, TargetConnector, TargetHttpError
+from src.common.connectors.outbound import clamp_timeout, send_target_request
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_TIMEOUT_SECONDS = 60
 
 
 def _extract_by_path(data: Any, path: str) -> Any:
@@ -48,7 +49,9 @@ class HttpConnector(TargetConnector):
                        anywhere in a string value is replaced with the
                        actual prompt text. If omitted, sends
                        {"prompt": "<text>"}.
-        timeout: Request timeout in seconds (default: 60).
+        timeout: Request timeout in seconds (default: 60). The value is
+                 clamped to 1 to 120 seconds and is also the total
+                 deadline for the call.
         response_model_path: Dot-notation path to extract the model name.
         retrieved_context_path: Dot-notation path to extract retrieved
                                 grounding context from the JSON response.
@@ -86,21 +89,21 @@ class HttpConnector(TargetConnector):
         Raises:
             TargetHttpError: if the endpoint responds with a 4xx or 5xx.
         """
-        method = self.config.get("method", "POST").upper()
-        timeout = self.config.get("timeout", 60)
-        headers = dict(self.config.get("headers", {}))
+        method = str(self.config.get("method") or "POST").upper()
+        timeout = clamp_timeout(self.config.get("timeout"), DEFAULT_TIMEOUT_SECONDS)
+        headers = dict(self.config.get("headers") or {})
 
         body = self._build_body_from(self.config, prompt)
 
         logger.debug(f"HTTP connector: {method} {self.endpoint_url}")
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.request(
-                method,
-                self.endpoint_url,
-                json=body,
-                headers=headers,
-            )
+        response = await send_target_request(
+            method,
+            self.endpoint_url,
+            json=body,
+            headers=headers,
+            timeout=timeout,
+        )
 
         if response.status_code >= 400:
             raise TargetHttpError(

@@ -450,3 +450,105 @@ class TestTargetAPI:
         final_rubrics = final_rubrics_response.json()
         assert len(final_rubrics) == 1
         assert final_rubrics[0]["group"] == "preset"
+
+
+class TestTargetEndpointRules:
+    """Endpoint URL rules on target create and update."""
+
+    @staticmethod
+    def _create(auth_client, auth_headers, api_endpoint, auth=None):
+        endpoint_config = {"response_content_path": "output"}
+        if auth is not None:
+            endpoint_config["auth"] = auth
+        return auth_client.post(
+            "/api/v1/targets",
+            json={
+                "name": "Endpoint Rules Bot",
+                "api_endpoint": api_endpoint,
+                "endpoint_type": "http",
+                "endpoint_config": endpoint_config,
+            },
+            headers=auth_headers,
+        )
+
+    @pytest.mark.parametrize("url", [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/chat",
+        "http://localhost:8000/chat",
+        "ftp://api.example.com/chat",
+    ])
+    def test_create_refuses_local_reserved_or_non_http_url(self, auth_client, auth_headers, url):
+        response = self._create(auth_client, auth_headers, url)
+
+        assert response.status_code == 400
+        assert response.json()["detail"]
+
+    def test_create_allows_local_url_in_dev_mode(self, auth_client, auth_headers, monkeypatch):
+        from src.common.config import get_settings
+
+        monkeypatch.setattr(get_settings(), "dev_mode", True)
+        response = self._create(auth_client, auth_headers, "http://localhost:8000/chat")
+
+        assert response.status_code == 201
+
+    def test_update_refuses_private_url(self, auth_client, auth_headers):
+        target_id = self._create(auth_client, auth_headers, "https://api.example.com/chat").json()["id"]
+
+        response = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={"api_endpoint": "http://192.168.0.10/chat"},
+            headers=auth_headers,
+        )
+
+        assert response.status_code == 400
+
+    def test_update_to_new_origin_requires_auth_value_again(
+        self, auth_client, auth_headers, test_db_factory
+    ):
+        created = self._create(
+            auth_client,
+            auth_headers,
+            "https://api.example.com/chat",
+            auth={"preset": "x-api-key", "secret_value": "sk-secret-1234"},
+        ).json()
+        target_id = created["id"]
+        saved_auth = created["endpoint_config"]["auth"]
+
+        same_origin = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={"api_endpoint": "https://api.example.com/v2/chat"},
+            headers=auth_headers,
+        )
+        new_origin = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={
+                "api_endpoint": "https://other.example.net/chat",
+                "endpoint_type": "http",
+                "endpoint_config": {"response_content_path": "output", "auth": saved_auth},
+            },
+            headers=auth_headers,
+        )
+        new_origin_with_value = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={
+                "api_endpoint": "https://other.example.net/chat",
+                "endpoint_type": "http",
+                "endpoint_config": {
+                    "response_content_path": "output",
+                    "auth": {"preset": "x-api-key", "secret_value": "sk-other-5678"},
+                },
+            },
+            headers=auth_headers,
+        )
+
+        assert same_origin.status_code == 200
+        assert new_origin.status_code == 400
+        assert "Enter the auth value again" in new_origin.json()["detail"]
+        assert new_origin_with_value.status_code == 200
+
+        db = test_db_factory()
+        try:
+            secret = TargetHttpAuthSecretRepository.get_by_target_id(db, target_id)
+            assert decrypt_http_auth_secret(secret.encrypted_secret) == "sk-other-5678"
+        finally:
+            db.close()
