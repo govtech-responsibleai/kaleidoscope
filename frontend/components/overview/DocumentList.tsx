@@ -18,7 +18,7 @@ import {
   Button,
   CircularProgress,
 } from "@mui/material";
-import { kbDocumentApi } from "@/lib/api";
+import { getApiErrorMessage, kbDocumentApi } from "@/lib/api";
 import { KBDocumentResponse } from "@/lib/types";
 import ConfirmDeleteDialog from "@/components/shared/ConfirmDeleteDialog";
 import { actionIconProps, sectionIconProps } from "@/lib/styles";
@@ -71,7 +71,7 @@ export default function DocumentList({
       await fetchDocuments();
     } catch (error) {
       console.error("Failed to upload documents:", error);
-      alert("Failed to upload some documents. Please try again.");
+      alert(getApiErrorMessage(error, "Failed to upload some documents. Please try again."));
     } finally {
       setUploading(false);
       onUploadEnd?.();

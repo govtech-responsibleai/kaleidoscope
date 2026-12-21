@@ -7,6 +7,8 @@ from typing import Optional, List
 from pydantic import BaseModel, Field
 from enum import Enum
 
+from src.common.limits import MAX_NEMOTRON_SAMPLE_SIZE
+
 
 class Status(str, Enum):
     """Status for personas and questions."""
@@ -87,4 +89,9 @@ class PersonaBulkApprove(BaseModel):
 class NemotronSampleRequest(BaseModel):
     """Request model for sampling personas from the Nemotron dataset."""
     target_id: int = Field(..., description="Target ID to associate personas with")
-    n: int = Field(..., description="Number of personas to sample", gt=0)
+    n: int = Field(
+        ...,
+        description="Number of personas to sample",
+        gt=0,
+        le=MAX_NEMOTRON_SAMPLE_SIZE,
+    )
