@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from src.common.database.repositories import TargetRepository
 from src.common.llm import LLMClient
 from src.common.llm.provider_service import require_default_generation_model, resolve_model_runtime_config
+from src.common.prompts.template_loader import escape_template_text
 from src.rubric.services.prompt_files import write_custom_rubric_prompt
 
 logger = logging.getLogger(__name__)
@@ -93,12 +94,16 @@ def build_fallback_judge_prompt(name: str, criteria: str, options: list[dict], b
     Build a basic judge prompt from the rubric definition without calling an LLM.
     Used when the LLM augmenter fails or returns invalid output.
     The returned string is a Jinja2 template (uses {{ var }} syntax).
+    The rubric text is escaped, so it renders as plain text and is never
+    parsed as template code.
     """
-    options_text = "\n".join(
+    name = escape_template_text(name)
+    criteria = escape_template_text(criteria or "")
+    options_text = escape_template_text("\n".join(
         f"- **{opt.get('option', '') if isinstance(opt, dict) else opt.option}**: "
         f"{opt.get('description', '') if isinstance(opt, dict) else opt.description}"
         for opt in options
-    )
+    ))
     lines = [
         f"You are evaluating a chatbot response against a specific rubric criterion."
         f" Your sole focus is **{name}** — do not evaluate accuracy, tone, or any other dimension.",
