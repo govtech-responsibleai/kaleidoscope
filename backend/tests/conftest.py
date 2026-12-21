@@ -98,6 +98,27 @@ def cleanup_generated_custom_prompt_files():
     shutil.rmtree(generated_custom_prompts_dir().parent, ignore_errors=True)
 
 
+PUBLIC_TEST_ADDRESS = "93.184.216.34"
+
+
+@pytest.fixture(autouse=True)
+def mock_target_dns(monkeypatch):
+    """Resolve every target host name to one public address.
+
+    Tests never make real DNS lookups. Tests that need other answers
+    replace the resolver through the returned list of addresses.
+    """
+    from src.common.connectors import outbound
+
+    answers = [PUBLIC_TEST_ADDRESS]
+
+    async def fake_resolve(host: str, port: int) -> list[str]:
+        return list(answers)
+
+    monkeypatch.setattr(outbound, "_resolve_host", fake_resolve)
+    return answers
+
+
 @pytest.fixture(autouse=True)
 def mock_provider_resolution(request):
     """Stub out DB-backed provider resolution for unit tests.

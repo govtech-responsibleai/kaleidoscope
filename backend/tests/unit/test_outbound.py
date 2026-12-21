@@ -1,0 +1,253 @@
+"""
+Unit tests for the outbound request checks used by target connectors.
+"""
+
+import asyncio
+
+import httpx
+import pytest
+
+from src.common.config import get_settings
+from src.common.connectors import outbound
+from src.common.connectors.outbound import (
+    MAX_RESPONSE_BYTES,
+    TargetResponseTooLargeError,
+    TargetUrlError,
+    check_target_url,
+    clamp_timeout,
+    is_public_address,
+    resolve_target_url,
+    same_origin,
+    send_target_request,
+)
+
+
+@pytest.fixture
+def dev_mode(monkeypatch):
+    """Turn on DEV_MODE for one test."""
+    monkeypatch.setattr(get_settings(), "dev_mode", True)
+
+
+@pytest.fixture
+def transport(monkeypatch):
+    """Route outbound httpx clients to a mock transport and record requests."""
+    state = {"requests": [], "handler": None}
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        state["requests"].append(request)
+        return await state["handler"](request)
+
+    real_client = httpx.AsyncClient
+
+    def client_factory(**kwargs):
+        return real_client(transport=httpx.MockTransport(handle), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
+    return state
+
+
+def _reply(status_code: int = 200, **kwargs):
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code, **kwargs)
+    return handler
+
+
+@pytest.mark.unit
+class TestAddressRules:
+
+    @pytest.mark.parametrize("address", [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",
+        "224.0.0.1",
+        "::1",
+        "::",
+        "fe80::1",
+        "fd00:ec2::254",
+        "fc00::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "not-an-ip",
+    ])
+    def test_non_public_addresses_are_refused(self, address):
+        assert is_public_address(address) is False
+
+    @pytest.mark.parametrize("address", ["93.184.216.34", "8.8.8.8", "2001:4860:4860::8888"])
+    def test_public_addresses_are_allowed(self, address):
+        assert is_public_address(address) is True
+
+
+@pytest.mark.unit
+class TestCheckTargetUrl:
+
+    @pytest.mark.parametrize("url", [
+        "",
+        "ftp://example.com/file",
+        "file:///etc/passwd",
+        "gopher://example.com",
+        "example.com/no-scheme",
+        "http://",
+    ])
+    def test_invalid_scheme_or_host_is_refused(self, url):
+        with pytest.raises(TargetUrlError):
+            check_target_url(url)
+
+    @pytest.mark.parametrize("url", [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[fd00:ec2::254]/latest/meta-data/",
+        "http://127.0.0.1:8000/",
+        "http://10.0.0.5/api",
+        "http://localhost:8000/",
+        "http://api.localhost/",
+    ])
+    def test_local_and_private_literals_are_refused(self, url):
+        with pytest.raises(TargetUrlError, match="DEV_MODE"):
+            check_target_url(url)
+
+    def test_public_https_url_is_allowed(self):
+        assert check_target_url("https://api.example.com/v1/chat").host == "api.example.com"
+
+    def test_dev_mode_allows_local_addresses(self, dev_mode):
+        assert check_target_url("http://localhost:8000/").host == "localhost"
+        assert check_target_url("http://10.0.0.5/api").host == "10.0.0.5"
+
+
+@pytest.mark.unit
+class TestResolveTargetUrl:
+
+    @pytest.mark.asyncio
+    async def test_host_resolving_to_metadata_address_is_refused(self, mock_target_dns):
+        mock_target_dns[:] = ["169.254.169.254"]
+        with pytest.raises(TargetUrlError, match="private"):
+            await resolve_target_url("http://metadata.example.com/computeMetadata/v1/")
+
+    @pytest.mark.asyncio
+    async def test_host_resolving_to_private_address_is_refused(self, mock_target_dns):
+        mock_target_dns[:] = ["10.0.0.5"]
+        with pytest.raises(TargetUrlError):
+            await resolve_target_url("https://internal.example.com/api")
+
+    @pytest.mark.asyncio
+    async def test_host_with_any_private_answer_is_refused(self, mock_target_dns):
+        mock_target_dns[:] = ["93.184.216.34", "192.168.0.10"]
+        with pytest.raises(TargetUrlError):
+            await resolve_target_url("https://mixed.example.com/api")
+
+    @pytest.mark.asyncio
+    async def test_dev_mode_allows_private_answer(self, mock_target_dns, dev_mode):
+        mock_target_dns[:] = ["10.0.0.5"]
+        resolved = await resolve_target_url("https://internal.example.com/api")
+        assert resolved.address == "10.0.0.5"
+
+    @pytest.mark.asyncio
+    async def test_unresolvable_host_raises_connect_error(self, monkeypatch):
+        async def fail(host, port):
+            raise OSError("Name or service not known")
+
+        monkeypatch.setattr(outbound, "_resolve_host", fail)
+        with pytest.raises(httpx.ConnectError, match="Could not resolve host"):
+            await resolve_target_url("https://nope.example.com")
+
+
+@pytest.mark.unit
+class TestSendTargetRequest:
+
+    @pytest.mark.asyncio
+    async def test_connects_to_checked_address_when_dns_answer_changes(self, monkeypatch, transport):
+        answers = iter([["93.184.216.34"], ["127.0.0.1"]])
+        lookups = []
+
+        async def changing_resolve(host, port):
+            lookups.append(host)
+            return next(answers)
+
+        monkeypatch.setattr(outbound, "_resolve_host", changing_resolve)
+        transport["handler"] = _reply(200, json={"ok": True})
+
+        response = await send_target_request(
+            "POST", "https://api.example.com/v1/chat", json={"q": "hi"}, timeout=10
+        )
+
+        assert response.json() == {"ok": True}
+        assert lookups == ["api.example.com"]
+        sent = transport["requests"][0]
+        assert sent.url.host == "93.184.216.34"
+        assert sent.headers["host"] == "api.example.com"
+        assert sent.extensions["sni_hostname"] == "api.example.com"
+        assert str(response.request.url) == "https://api.example.com/v1/chat"
+
+    @pytest.mark.asyncio
+    async def test_redirects_are_not_followed(self, transport):
+        transport["handler"] = _reply(302, headers={"location": "http://169.254.169.254/"})
+
+        response = await send_target_request("GET", "https://api.example.com", timeout=10)
+
+        assert response.status_code == 302
+        assert len(transport["requests"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_blocked_address_sends_no_request(self, mock_target_dns, transport):
+        mock_target_dns[:] = ["169.254.169.254"]
+        transport["handler"] = _reply(200)
+
+        with pytest.raises(TargetUrlError):
+            await send_target_request("GET", "http://metadata.example.com/", timeout=10)
+
+        assert transport["requests"] == []
+
+    @pytest.mark.asyncio
+    async def test_response_larger_than_limit_is_refused(self, transport):
+        transport["handler"] = _reply(200, content=b"x" * (MAX_RESPONSE_BYTES + 1))
+
+        with pytest.raises(TargetResponseTooLargeError):
+            await send_target_request("GET", "https://api.example.com", timeout=10)
+
+    @pytest.mark.asyncio
+    async def test_total_deadline_stops_slow_response(self, monkeypatch, transport):
+        monkeypatch.setattr(outbound, "MIN_TIMEOUT_SECONDS", 0.05)
+
+        async def slow(request):
+            await asyncio.sleep(5)
+            return httpx.Response(200)
+
+        transport["handler"] = slow
+
+        with pytest.raises(httpx.TimeoutException):
+            await send_target_request("GET", "https://api.example.com", timeout=0.05)
+
+
+@pytest.mark.unit
+class TestClampTimeout:
+
+    @pytest.mark.parametrize("value, expected", [
+        (None, 60.0),
+        ("not-a-number", 60.0),
+        (float("nan"), 60.0),
+        (0, 1.0),
+        (-5, 1.0),
+        (30, 30.0),
+        (9999, 120.0),
+    ])
+    def test_timeout_is_clamped(self, value, expected):
+        assert clamp_timeout(value, 60) == expected
+
+
+@pytest.mark.unit
+class TestSameOrigin:
+
+    def test_same_scheme_host_and_port_match(self):
+        assert same_origin("https://API.example.com/v1", "https://api.example.com:443/v2?x=1")
+
+    @pytest.mark.parametrize("other", [
+        "http://api.example.com/v1",
+        "https://api.example.com:8443/v1",
+        "https://evil.example.net/v1",
+        "",
+        None,
+    ])
+    def test_different_origin_does_not_match(self, other):
+        assert not same_origin("https://api.example.com/v1", other)

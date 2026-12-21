@@ -6,9 +6,8 @@ AIBots connector — implements the two-step chat flow
 import logging
 from typing import Any, Dict
 
-import httpx
-
 from src.common.connectors.base import ConnectorResponse, TargetConnector
+from src.common.connectors.outbound import clamp_timeout, send_target_request
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +24,7 @@ class AibotsConnector(TargetConnector):
         params: Dict of model params, e.g. {"temperature": 0.0}.
         chat_timeout: Timeout in seconds for chat creation (default: 30).
         message_timeout: Timeout in seconds for message send (default: 60).
+        Both timeouts are clamped to 1 to 120 seconds.
     """
 
     def __init__(self, endpoint_url: str, config: Dict[str, Any]):
@@ -48,7 +48,7 @@ class AibotsConnector(TargetConnector):
     async def _create_chat(self, prompt: str) -> str:
         """Create a new chat session and return the chat ID."""
         url = f"{self.endpoint_url}/chats"
-        timeout = self.config.get("chat_timeout", 30)
+        timeout = clamp_timeout(self.config.get("chat_timeout"), 30)
 
         payload: Dict[str, Any] = {
             "name": "Kaleidoscope eval",
@@ -67,10 +67,9 @@ class AibotsConnector(TargetConnector):
 
         logger.debug(f"AIBots: creating chat at {url}")
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, json=payload, headers=headers)
-            response.raise_for_status()
-            data = response.json()
+        response = await send_target_request("POST", url, json=payload, headers=headers, timeout=timeout)
+        response.raise_for_status()
+        data = response.json()
 
         logger.debug(f"AIBots: chat created with id={data['id']}")
         return data["id"]
@@ -78,16 +77,15 @@ class AibotsConnector(TargetConnector):
     async def _send_chat_message(self, chat_id: str, content: str) -> Dict[str, Any]:
         """Send a message to an existing chat session."""
         url = f"{self.endpoint_url}/chats/{chat_id}/messages?streaming=false&cloak=false"
-        timeout = self.config.get("message_timeout", 60)
+        timeout = clamp_timeout(self.config.get("message_timeout"), 60)
 
         headers = {"X-ATLAS-Key": self.api_key}
         data = {"content": content}
 
         logger.debug(f"AIBots: sending message to chat {chat_id}")
 
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, data=data, headers=headers)
-            response.raise_for_status()
+        response = await send_target_request("POST", url, data=data, headers=headers, timeout=timeout)
+        response.raise_for_status()
 
         return response.json()
 

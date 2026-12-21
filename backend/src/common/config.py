@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
+    # Development mode. When true, target endpoints may use local and private
+    # addresses (for example localhost or 10.x). Keep false in production.
+    dev_mode: bool = False
+
     # Database Settings
     database_url: str = "postgresql://localhost:5432/kaleidoscope"
     database_echo: bool = False  # Set to True for SQL query logging
