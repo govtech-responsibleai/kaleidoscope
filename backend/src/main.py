@@ -14,14 +14,16 @@ from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from src.common.api.routes import providers
 from src.common.auth import auth_router, get_scoped_db
 from src.common.auth.utils import hash_password
-from src.common.config import get_settings
+from src.common.config import Settings, get_settings
 from src.common.database.connection import init_db, engine, SessionLocal
 from src.common.database.repositories.user_repo import UserRepository
 from src.common.llm.instrumentation import setup_langfuse_instrumentation
+from src.common.startup_checks import check_startup_settings
 
 # Import routers from query generation
 from src.query_generation.api.routes import targets, personas, questions, jobs, kb_documents, web_documents, answers
@@ -41,6 +43,38 @@ logging.getLogger("LiteLLM").setLevel(logging.ERROR)
 logger = logging.getLogger(__name__)
 
 
+DEV_ADMIN_USERNAME = "dev"
+DEV_ADMIN_PASSWORD = "dev"
+
+
+def seed_admin_user(db: Session, settings: Settings) -> None:
+    """Create the first admin user on startup if it does not exist.
+
+    SEED_ADMIN_USERNAME and SEED_ADMIN_PASSWORD create an admin with the
+    operator's password. When both are unset and DEV_MODE is true, the
+    function creates the local dev admin. Otherwise it creates no user.
+
+    Args:
+        db: Database session.
+        settings: Application settings.
+    """
+    if settings.seed_admin_username and settings.seed_admin_password:
+        if not UserRepository.get_by_username(db, settings.seed_admin_username):
+            UserRepository.create(db, settings.seed_admin_username, hash_password(settings.seed_admin_password), is_admin=True)
+            logger.info("Admin user created (username: %s)", settings.seed_admin_username)
+    elif settings.seed_admin_username or settings.seed_admin_password:
+        logger.warning("Both SEED_ADMIN_USERNAME and SEED_ADMIN_PASSWORD must be set to seed an admin user")
+    elif settings.dev_mode:
+        if not UserRepository.get_by_username(db, DEV_ADMIN_USERNAME):
+            UserRepository.create(db, DEV_ADMIN_USERNAME, hash_password(DEV_ADMIN_PASSWORD), is_admin=True)
+            logger.warning(
+                "DEV_MODE created the dev admin user (username: %s, password: %s). "
+                "Do not use DEV_MODE on a host that other people can reach.",
+                DEV_ADMIN_USERNAME,
+                DEV_ADMIN_PASSWORD,
+            )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -51,23 +85,17 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("🚀 Starting Kaleidoscope API...")
 
+    # Refuse to start with missing or published secrets (DEV_MODE allows them)
+    check_startup_settings(settings)
+
     # Initialize database
     init_db()
     logger.info("✓ Database initialized")
 
-    # Seed admin user from env vars, or fall back to dev/dev in local dev mode
+    # Seed the first admin user
     db = SessionLocal()
     try:
-        if settings.seed_admin_username and settings.seed_admin_password:
-            if not UserRepository.get_by_username(db, settings.seed_admin_username):
-                UserRepository.create(db, settings.seed_admin_username, hash_password(settings.seed_admin_password), is_admin=True)
-                logger.info("Admin user created (username: %s)", settings.seed_admin_username)
-        elif settings.seed_admin_username or settings.seed_admin_password:
-            logger.warning("Both SEED_ADMIN_USERNAME and SEED_ADMIN_PASSWORD must be set to seed an admin user")
-        elif settings.jwt_secret_key == "dev-jwt-secret":
-            if not UserRepository.get_by_username(db, "dev"):
-                UserRepository.create(db, "dev", hash_password("dev"), is_admin=True)
-                logger.warning("Dev user created (username: dev, password: dev) — change secrets before deploying to production")
+        seed_admin_user(db, settings)
     finally:
         db.close()
 
