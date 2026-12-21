@@ -203,7 +203,7 @@ def update_rubric(
     db: Session = Depends(get_db),
 ):
     existing_rubric = TargetRubricRepository.get_by_id(db, rubric_id)
-    if not existing_rubric:
+    if not existing_rubric or existing_rubric.target_id != target_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Rubric {rubric_id} not found")
 
     if existing_rubric.group != RUBRIC_GROUP_CUSTOM:

@@ -8,16 +8,18 @@ from pydantic import BaseModel, Field
 
 
 class JudgeCreate(BaseModel):
-    """Request model for creating a judge."""
-    target_id: Optional[int] = Field(None, description="Target to scope this judge to (NULL = global)")
+    """Request model for creating a judge.
+
+    The server sets ``is_baseline`` to False and ``is_editable`` to True for
+    user-created judges, and takes the target from the rubric.
+    """
+    target_id: Optional[int] = Field(None, description="Target of the rubric. Must match the rubric's target when set")
     name: str = Field(..., description="Name of the judge (e.g., 'Baseline Judge', 'GPT-4 Judge')")
     model_name: str = Field(..., description="LLM model to use (e.g., 'gemini/gemini-2.5-flash-lite')")
     model_label: Optional[str] = Field(None, description="Display label for the model")
     prompt_template: str = Field(..., description="Jinja2 prompt template for the judge")
     params: Dict[str, Any] = Field(default_factory=dict, description="Additional parameters (temperature, etc.)")
-    is_baseline: bool = Field(default=False, description="Whether this is the baseline judge")
-    is_editable: bool = Field(default=True, description="Whether this judge can be edited/deleted")
-    rubric_id: Optional[int] = Field(None, description="Optional rubric to scope this judge to")
+    rubric_id: Optional[int] = Field(None, description="Rubric to scope this judge to. Required")
 
 
 class JudgeUpdate(BaseModel):

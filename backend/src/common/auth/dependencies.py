@@ -3,13 +3,45 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
-from sqlalchemy import event, or_
-from sqlalchemy.orm import Session, with_loader_criteria
+from sqlalchemy import Select, and_, event, or_, select
+from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from src.common.config import get_settings
 from src.common.database.connection import get_db
 from src.common.database.repositories.user_repo import UserRepository
-from src.common.database.models import User, Target, Judge
+from src.common.database.models import (
+    Annotation,
+    Answer,
+    AnswerClaim,
+    AnswerClaimScore,
+    AnswerLabelOverride,
+    AnswerScore,
+    Job,
+    Judge,
+    KnowledgeBaseDocument,
+    Persona,
+    QAJob,
+    Question,
+    Snapshot,
+    Target,
+    TargetHttpAuthSecret,
+    TargetRubric,
+    User,
+    WebDocument,
+)
+
+# Models with a direct target_id column. The session filter limits them to
+# targets that the current user owns.
+TARGET_OWNED_MODELS = (
+    Job,
+    Persona,
+    Question,
+    KnowledgeBaseDocument,
+    WebDocument,
+    Snapshot,
+    TargetRubric,
+    TargetHttpAuthSecret,
+)
 
 settings = get_settings()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -67,8 +99,8 @@ def get_scoped_db(
     """
     Get a database session with automatic user-scoping.
 
-    For non-admin users, automatically filters Target and Judge queries
-    to only return records owned by the current user.
+    For non-admin users, every query on a target or on data that belongs
+    to a target returns only records owned by the current user.
 
     Admin users see all records.
     """
@@ -78,42 +110,116 @@ def get_scoped_db(
     return db
 
 
-def _apply_user_filter(execute_state):
+def _owned_target_ids(user_id: int) -> Select:
+    """Build a subquery of target IDs owned by a user.
+
+    Core tables are used so the ORM filter does not apply to its own subquery.
+
+    Args:
+        user_id: ID of the current user.
+
+    Returns:
+        A SELECT of owned target IDs.
     """
-    SQLAlchemy event listener that applies user filtering to queries.
+    targets = Target.__table__
+    return select(targets.c.id).where(targets.c.user_id == user_id)
 
-    This automatically adds user-scoping to queries on Target and Judge tables:
-    - Targets: only show records where user_id matches current user
-    - Judges: show records where user_id matches current user OR user_id is NULL (global/baseline)
 
-    Admin users see all records.
+def _owned_ids(model: type, parent_column: str, parent_ids: Select) -> Select:
+    """Build a subquery of a model's IDs whose parent is in ``parent_ids``.
+
+    Args:
+        model: ORM model whose IDs to select.
+        parent_column: Name of the foreign key column on the model.
+        parent_ids: SELECT of allowed parent IDs.
+
+    Returns:
+        A SELECT of allowed IDs of the model.
+    """
+    table = model.__table__
+    return select(table.c.id).where(table.c[parent_column].in_(parent_ids))
+
+
+def build_ownership_criteria(user_id: int) -> list:
+    """Build loader criteria that limit every target-owned model to one user.
+
+    Models with a ``target_id`` column are limited to owned targets. Models
+    without one are limited through their parent row: answers and QA jobs
+    through the snapshot, claims, scores, overrides and annotations through
+    the answer, and claim scores through the claim.
+
+    Args:
+        user_id: ID of the current user.
+
+    Returns:
+        A list of ``with_loader_criteria`` options.
+    """
+    target_ids = _owned_target_ids(user_id)
+    snapshot_ids = _owned_ids(Snapshot, "target_id", target_ids)
+    rubric_ids = _owned_ids(TargetRubric, "target_id", target_ids)
+    answer_ids = _owned_ids(Answer, "snapshot_id", snapshot_ids)
+    claim_ids = _owned_ids(AnswerClaim, "answer_id", answer_ids)
+
+    def criteria(model: type, condition) -> object:
+        return with_loader_criteria(model, condition, include_aliases=True)
+
+    options = [
+        criteria(Target, Target.user_id == user_id),
+        criteria(
+            Judge,
+            or_(
+                Judge.user_id == user_id,
+                and_(
+                    Judge.user_id.is_(None),
+                    or_(Judge.target_id.is_(None), Judge.target_id.in_(target_ids)),
+                    or_(Judge.rubric_id.is_(None), Judge.rubric_id.in_(rubric_ids)),
+                ),
+            ),
+        ),
+    ]
+    for model in TARGET_OWNED_MODELS:
+        options.append(criteria(model, model.target_id.in_(target_ids)))
+    options.extend([
+        criteria(Answer, Answer.snapshot_id.in_(snapshot_ids)),
+        criteria(QAJob, QAJob.snapshot_id.in_(snapshot_ids)),
+        criteria(AnswerClaim, AnswerClaim.answer_id.in_(answer_ids)),
+        criteria(AnswerScore, AnswerScore.answer_id.in_(answer_ids)),
+        criteria(AnswerLabelOverride, AnswerLabelOverride.answer_id.in_(answer_ids)),
+        criteria(Annotation, Annotation.answer_id.in_(answer_ids)),
+        criteria(AnswerClaimScore, AnswerClaimScore.claim_id.in_(claim_ids)),
+    ])
+    return options
+
+
+def _apply_user_filter(execute_state: ORMExecuteState) -> None:
+    """Limit ORM statements in a scoped session to the current user's data.
+
+    The filter applies to SELECT, UPDATE and DELETE statements. Targets must
+    belong to the current user, and every model that belongs to a target is
+    limited to owned targets, also when the model reaches its target through
+    a parent row. Judges show the user's own judges and system judges that are
+    not tied to another user's target or rubric. A row of another user is
+    therefore not found, the same as a missing row.
+
+    Admin sessions and sessions without a user, such as background jobs that
+    open their own session, are not filtered.
+
+    Args:
+        execute_state: The SQLAlchemy ORM execute state.
     """
     session = execute_state.session
 
-    # Get user info from session
     user_id = session.info.get("current_user_id")
     is_admin = session.info.get("current_user_is_admin", False)
 
-    # Skip filtering if no user in context or user is admin
     if user_id is None or is_admin:
         return
 
-    # Only filter SELECT queries
-    if not execute_state.is_select:
+    if not (execute_state.is_select or execute_state.is_update or execute_state.is_delete):
         return
 
-    # Apply filter criteria
-    # Targets: strict user ownership
-    # Judges: user's own OR global (user_id is NULL for baseline judges)
     execute_state.statement = execute_state.statement.options(
-        with_loader_criteria(Target, Target.user_id == user_id, include_aliases=True),
-        with_loader_criteria(
-            Judge,
-            or_(Judge.user_id == user_id, Judge.user_id.is_(None)),
-            include_aliases=True
-        ),
+        *build_ownership_criteria(user_id)
     )
 
-
-# Register the event listener on the Session class
 event.listen(Session, "do_orm_execute", _apply_user_filter)

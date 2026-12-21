@@ -5,9 +5,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from src.common.auth.ownership import require_rubric_for_target, require_snapshot_for_target
 from src.common.database.connection import get_db
 from src.common.database.repositories import SnapshotRepository, JudgeRepository, TargetRepository
-from src.common.database.repositories.target_rubric_repo import TargetRubricRepository
 from src.common.models.metrics import (
     ConfusionMatrixResponse,
     JudgeAccuracyResponse,
@@ -132,12 +132,7 @@ def get_scoring_results(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Snapshot {snapshot_id} not found",
         )
-    rubric = TargetRubricRepository.get_by_id(db, rubric_id)
-    if not rubric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Rubric {rubric_id} not found",
-        )
+    rubric = require_rubric_for_target(db, rubric_id, snapshot.target_id)
 
     try:
         service = MetricsService(db)
@@ -173,12 +168,7 @@ def get_scoring_pending_counts(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Snapshot {snapshot_id} not found"
         )
-    rubric = TargetRubricRepository.get_by_id(db, rubric_id)
-    if not rubric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Rubric {rubric_id} not found"
-        )
+    rubric = require_rubric_for_target(db, rubric_id, snapshot.target_id)
 
     try:
         metrics_service = MetricsService(db)
@@ -218,6 +208,8 @@ def get_target_snapshot_metrics(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Target {target_id} not found"
         )
+    if snapshot_id is not None:
+        require_snapshot_for_target(db, snapshot_id, target_id)
 
     try:
         metrics_service = MetricsService(db)
@@ -265,6 +257,8 @@ def get_confusion_matrix(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Target {target_id} not found"
         )
+    if snapshot_id is not None:
+        require_snapshot_for_target(db, snapshot_id, target_id)
 
     # Calculate confusion matrix
     try:
@@ -301,12 +295,7 @@ def get_rubric_judge_alignment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Judge {judge_id} not found",
         )
-    rubric = TargetRubricRepository.get_by_id(db, rubric_id)
-    if not rubric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Rubric {rubric_id} not found",
-        )
+    rubric = require_rubric_for_target(db, rubric_id, snapshot.target_id)
     best_option = rubric.best_option
     if not best_option:
         options = rubric.options or []
@@ -344,12 +333,7 @@ def get_rubric_judge_accuracy(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Judge {judge_id} not found",
         )
-    rubric = TargetRubricRepository.get_by_id(db, rubric_id)
-    if not rubric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Rubric {rubric_id} not found",
-        )
+    rubric = require_rubric_for_target(db, rubric_id, snapshot.target_id)
     best_option = rubric.best_option
     if not best_option:
         options = rubric.options or []

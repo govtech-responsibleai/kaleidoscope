@@ -5,6 +5,7 @@ API routes for Answer generation and management.
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
+from src.common.auth.ownership import require_rubric_for_answer
 from src.common.database.connection import get_db
 from src.common.database.repositories.answer_repo import AnswerRepository
 from src.common.database.repositories.answer_score_repo import AnswerScoreRepository
@@ -203,6 +204,7 @@ def create_or_update_label_override(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Answer {answer_id} not found"
         )
+    require_rubric_for_answer(db, rubric_id, answer)
 
     try:
         override = AnswerLabelOverrideRepository.create_or_update(
