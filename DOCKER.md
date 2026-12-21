@@ -4,7 +4,7 @@
 
 | Service | Image | Port |
 |---------|-------|------|
-| `db` | postgres:16-alpine | 5432 |
+| `db` | postgres:16-alpine | 5432 (127.0.0.1 only) |
 | `backend` | built from `backend/Dockerfile` | 8000 |
 | `frontend` | built from `frontend/Dockerfile` | 3000 |
 
@@ -24,7 +24,27 @@ docker compose exec db psql -U kaleidoscope kaleidoscope  # postgres shell
 
 ## Environment Variables
 
-Copy `backend/.env.example` → `backend/.env` before starting. The compose file reads `backend/.env` (backend service) and `frontend/.env` (frontend service) for LLM API keys and secrets — the per-service `.env` files, **not** a root `.env`. `DATABASE_URL` is injected directly by compose and does not need to be set in `.env`.
+`backend/.env` is the one place for secrets and backend settings. Compose reads it for the `db` and `backend` services, and it fails to start when the file is missing. `frontend/.env` is optional and holds frontend settings. Compose does not use a root `.env` for secrets.
+
+Set up `backend/.env` once before the first start:
+
+```bash
+cp backend/.env.example backend/.env            # then add your LLM API key
+cd backend && python3 scripts/generate_secret.py >> .env && cd ..
+```
+
+The script appends random values for `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `POSTGRES_PASSWORD`, `DATABASE_URL` and the first admin user (`SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD`). Log in with username `admin` and the `SEED_ADMIN_PASSWORD` value from `backend/.env`.
+
+The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the password in `DATABASE_URL` is missing, short, or a published example value. The error in `docker compose logs backend` names the setting.
+
+`POSTGRES_PASSWORD` applies only when the `postgres_data` volume is first created. If you have a volume from an earlier version, do one of these:
+
+- Keep the data: run `docker compose exec db psql -U kaleidoscope -c "ALTER USER kaleidoscope PASSWORD '<new password>'"` with the value from `backend/.env`.
+- Start fresh: run `docker compose down -v`. This deletes all data.
+
+### DEV_MODE
+
+`DEV_MODE=true` in `backend/.env` is for your own machine only. The backend then starts with weak or missing secrets and logs a warning for each one. When `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` are not set, it also creates the dev admin user (username `dev`, password `dev`). Never set `DEV_MODE` on a host that other people can reach.
 
 ## Dev Mode
 
@@ -57,11 +77,18 @@ docker compose up -d backend
 
 ## Production
 
-Rotate the default dev secrets before deploying:
+Use new random secrets for each deployment. Do not set `DEV_MODE`.
 
 ```bash
-# Run twice — once for JWT_SECRET_KEY, once for ADMIN_API_KEY
-cd backend && uv run python scripts/generate_secret.py
+cd backend && python3 scripts/generate_secret.py
 ```
 
-Set the outputs as `JWT_SECRET_KEY` and `ADMIN_API_KEY` in your deployment environment.
+Put the output in `backend/.env` for a Compose deployment, or in your deployment environment. Airbase deploys do not use Compose. They read `backend/.env.default` at deploy time. That file is not in git and the operator owns it, so put `JWT_SECRET_KEY`, `ADMIN_API_KEY` and a `DATABASE_URL` with a strong password there.
+
+`JWT_SECRET_KEY` also derives the key that encrypts stored target and provider secrets. If you change it, users must log in again and stored secrets must be entered again.
+
+If an earlier version created the `dev` user in your database, delete that user or change its password on the Administration page.
+
+## Corporate Proxy CA
+
+The backend images install the proxy root CA from `backend/certs/Cloudflare_CA.crt`, so builds on the corporate network can reach HTTPS hosts. The build does not download the file. `backend/Dockerfile` has the command that updates it.

@@ -9,28 +9,28 @@ Kaleidoscope supports password login for local development and team deployments.
 
 ## First login
 
-For local development, the default secrets create an admin user on first startup:
+The backend needs `JWT_SECRET_KEY` and `ADMIN_API_KEY`. There are no default values. Generate them, with the database password and a first admin user, into `backend/.env`:
 
 ```bash
-JWT_SECRET_KEY=dev-jwt-secret
-ADMIN_API_KEY=dev-admin-key
+cd backend && python3 scripts/generate_secret.py >> .env
 ```
 
-Sign in at [http://localhost:3000](http://localhost:3000) with:
+The script adds these lines with random values:
 
 ```bash
-Username: dev
-Password: dev
-```
-
-For production, do not use the dev defaults. Set strong values for `JWT_SECRET_KEY` and `ADMIN_API_KEY`, then seed the first admin user:
-
-```bash
+JWT_SECRET_KEY=<random>
+ADMIN_API_KEY=<random>
 SEED_ADMIN_USERNAME=admin
-SEED_ADMIN_PASSWORD=change-me
+SEED_ADMIN_PASSWORD=<random>
 ```
 
-Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
+Sign in at [http://localhost:3000](http://localhost:3000) with username `admin` and the `SEED_ADMIN_PASSWORD` value.
+
+The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the database password is missing, shorter than the minimum, or a published example value. If `SEED_ADMIN_PASSWORD` is set, it must have 12 or more characters. Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
+
+### Dev mode
+
+For local development on your own machine, you can set `DEV_MODE=true`. The backend then starts with weak or missing secrets and logs a warning for each one. When the seed variables are not set, it creates the dev admin user with username `dev` and password `dev`. Never set `DEV_MODE` on a host that other people can reach. If an earlier version created the `dev` user in a shared database, delete that user or change its password.
 
 You can also create the first admin account with the admin API:
 
