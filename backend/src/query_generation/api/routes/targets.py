@@ -16,9 +16,10 @@ from src.common.database.repositories import TargetRepository, PersonaRepository
 from src.common.models import TargetCreate, TargetUpdate, TargetResponse, TargetStats, PersonaResponse, QuestionResponse, QuestionListResponse, TestConnectionRequest, TestConnectionResponse, ProbeRequest, ProbeResponse, ScoringResultsFilters
 from src.common.connectors.base import TargetHttpError
 from src.common.connectors.http_auth import prepare_http_config_for_storage, persist_http_auth_secret
+from src.common.connectors.managed_secret import prepare_managed_secret_config_for_storage
 from src.common.database.models import StatusEnum
 from src.common.auth import get_current_user_id
-from src.common.connectors.registry import get_registered_types, get_connector, validate_connector_config
+from src.common.connectors.registry import get_registered_types, get_connector, get_managed_secret_field, validate_connector_config
 from src.common.llm.provider_service import require_user_has_valid_provider
 from src.common.services.export_service import ExportService, ExportFormat
 from src.rubric.services.system_rubrics import bootstrap_target_rubrics_and_judges
@@ -35,9 +36,23 @@ def _normalize_target_payload_for_storage(
     has_existing_auth_secret: bool,
 ) -> tuple[Optional[dict], Optional[str], bool]:
     """Prepare endpoint_config for persistence and extract transient auth state."""
-    if endpoint_type != "http" or endpoint_config is None:
+    if endpoint_config is None:
         return endpoint_config, None, False
-    return prepare_http_config_for_storage(endpoint_config, has_existing_auth_secret)
+    if endpoint_type == "http":
+        return prepare_http_config_for_storage(endpoint_config, has_existing_auth_secret)
+    managed_field = get_managed_secret_field(endpoint_type)
+    if managed_field:
+        return prepare_managed_secret_config_for_storage(
+            endpoint_config,
+            managed_field,
+            has_existing_secret=has_existing_auth_secret,
+        )
+    return endpoint_config, None, False
+
+
+def _uses_target_secret(endpoint_type: Optional[str]) -> bool:
+    """Return True when the endpoint type keeps a secret in the target secret table."""
+    return endpoint_type == "http" or bool(get_managed_secret_field(endpoint_type))
 
 
 def _target_to_response(target) -> TargetResponse:
@@ -214,7 +229,7 @@ def create_target(
     target_data["user_id"] = user_id
     created_target = TargetRepository.create(db, target_data)
     bootstrap_target_rubrics_and_judges(db, int(created_target.id))  # type: ignore[arg-type]
-    if target_data.get("endpoint_type") == "http":
+    if _uses_target_secret(target_data.get("endpoint_type")):
         persist_http_auth_secret(
             db,
             created_target.id,
@@ -309,7 +324,10 @@ def update_target(
             endpoint_config, pending_secret_value, should_keep_secret = _normalize_target_payload_for_storage(
                 next_endpoint_type,
                 next_endpoint_config,
-                has_existing_auth_secret=existing_target.http_auth_secret is not None,
+                has_existing_auth_secret=(
+                    existing_target.http_auth_secret is not None
+                    and next_endpoint_type == existing_target.endpoint_type
+                ),
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -325,8 +343,7 @@ def update_target(
             detail=f"Target {target_id} not found"
         )
 
-    next_endpoint_type = target.endpoint_type
-    if next_endpoint_type == "http":
+    if _uses_target_secret(target.endpoint_type):
         persist_http_auth_secret(
             db,
             target.id,

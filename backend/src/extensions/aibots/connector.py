@@ -25,7 +25,13 @@ class AibotsConnector(TargetConnector):
         params: Dict of model params, e.g. {"temperature": 0.0}.
         chat_timeout: Timeout in seconds for chat creation (default: 30).
         message_timeout: Timeout in seconds for message send (default: 60).
+
+    The app stores api_key encrypted outside endpoint_config. The saved
+    config holds only a masked status entry, and the registry puts the key
+    back into config when it builds the connector.
     """
+
+    managed_secret_field = "api_key"
 
     def __init__(self, endpoint_url: str, config: Dict[str, Any]):
         super().__init__(endpoint_url, config)
@@ -35,8 +41,8 @@ class AibotsConnector(TargetConnector):
 
     @classmethod
     def validate_config(cls, config: dict) -> None:
-        """Require api_key in endpoint_config."""
-        if not config.get("api_key"):
+        """Require api_key, or a saved api_key, in endpoint_config."""
+        if not cls.has_managed_secret(config):
             raise ValueError("api_key is required in endpoint_config for aibots endpoint")
 
     async def send_message(self, prompt: str) -> ConnectorResponse:
