@@ -57,6 +57,8 @@ Optionally upload documents (PDF, DOCX, TXT, or Markdown) that describe what you
 - Evaluate accuracy claims against source material
 - Provide context to judges during claim-based scoring
 
+Each document can be up to 25 MB. A PDF can have up to 500 pages, and the text taken from one document can be up to 5 million characters. Kaleidoscope checks that the file content matches its type, so a file named `.pdf` must be a real PDF. DOCX files that expand to more than 100 MB are rejected.
+
 ## What's Next
 
 Before creating a target, make sure you have configured at least one [LLM Provider](./1_providers.md). Kaleidoscope uses provider models to generate evaluation inputs, run judges, and create the default rubrics and judges for a new target.
