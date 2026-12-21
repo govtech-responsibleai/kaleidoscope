@@ -224,7 +224,7 @@ export default function GenerateEvalsModal({
       }
     } catch (err) {
       console.error("Failed to upload questions:", err);
-      setError("Failed to upload questions. Please check the file format and try again.");
+      setError(getApiErrorMessage(err, "Failed to upload questions. Please check the file format and try again."));
       setUploading(false);
     }
   };
@@ -254,7 +254,7 @@ export default function GenerateEvalsModal({
       }
     } catch (err) {
       console.error("Failed to submit questions:", err);
-      setError("Failed to submit questions. Please try again.");
+      setError(getApiErrorMessage(err, "Failed to submit questions. Please try again."));
       setUploading(false);
     }
   };
