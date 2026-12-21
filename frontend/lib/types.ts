@@ -112,7 +112,6 @@ export interface ProbeResponse {
   success: boolean;
   status_code?: number;
   raw_body?: unknown;
-  headers?: Record<string, string>;
   error?: string;
 }
 
