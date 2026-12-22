@@ -131,7 +131,6 @@ openspec/*
 
 # Dev tooling config dirs
 .claude/
-.beads/
 .codex/
 
 # Runtime data stores
