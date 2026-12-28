@@ -6,9 +6,9 @@ function:
 
 - accepts only http and https URLs,
 - resolves the host and refuses loopback, private, link-local, and other
-  non-public addresses (unless ``DEV_MODE`` is on),
-- connects to the address that it checked, so a second DNS answer cannot
-  change the destination,
+  non-public addresses (unless ``ALLOW_PRIVATE_TARGETS`` is on),
+- connects only to the addresses that it checked, in DNS order, so a second
+  DNS answer cannot change the destination,
 - does not follow redirects,
 - clamps the timeout and applies it as a total deadline,
 - stops reading when the response body is larger than ``MAX_RESPONSE_BYTES``.
@@ -33,7 +33,7 @@ MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOCAL_HOSTNAMES = ("localhost", "localhost.localdomain")
 _DROPPED_RESPONSE_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
-_DEV_MODE_HINT = "Local and private addresses are allowed only when DEV_MODE=true."
+_PRIVATE_TARGETS_HINT = "Local and private addresses are allowed only when ALLOW_PRIVATE_TARGETS=true."
 
 
 class TargetUrlError(ValueError):
@@ -46,14 +46,14 @@ class TargetResponseTooLargeError(Exception):
 
 @dataclass(frozen=True)
 class ResolvedTarget:
-    """A checked target URL and the address that the request must use."""
+    """A checked target URL and the addresses that the request may use, in order."""
 
     url: httpx.URL
-    address: str
+    addresses: Tuple[str, ...]
 
 
-def _dev_mode() -> bool:
-    return bool(get_settings().dev_mode)
+def _private_targets_allowed() -> bool:
+    return bool(get_settings().allow_private_targets)
 
 
 def parse_target_url(url: Optional[str]) -> httpx.URL:
@@ -108,7 +108,7 @@ def _ip_literal(host: str) -> Optional[str]:
 
 def _blocked_error(host: str) -> TargetUrlError:
     return TargetUrlError(
-        f"The endpoint host '{host}' is a local, private, or reserved address. {_DEV_MODE_HINT}"
+        f"The endpoint host '{host}' is a local, private, or reserved address. {_PRIVATE_TARGETS_HINT}"
     )
 
 
@@ -123,7 +123,7 @@ def check_target_url(url: Optional[str]) -> httpx.URL:
         TargetUrlError: If the URL is not allowed.
     """
     parsed = parse_target_url(url)
-    if _dev_mode():
+    if _private_targets_allowed():
         return parsed
     host = parsed.host.lower().rstrip(".")
     literal = _ip_literal(host)
@@ -154,7 +154,7 @@ async def resolve_target_url(url: Optional[str]) -> ResolvedTarget:
     """Check a target URL, resolve its host, and check every address.
 
     Returns:
-        The parsed URL and the first allowed address.
+        The parsed URL and every resolved address, in DNS order.
 
     Raises:
         TargetUrlError: If the URL or any resolved address is not allowed.
@@ -164,7 +164,7 @@ async def resolve_target_url(url: Optional[str]) -> ResolvedTarget:
     host = parsed.host
     literal = _ip_literal(host)
     if literal is not None:
-        return ResolvedTarget(url=parsed, address=literal)
+        return ResolvedTarget(url=parsed, addresses=(literal,))
 
     try:
         addresses = await _resolve_host(host, _effective_port(parsed))
@@ -173,9 +173,9 @@ async def resolve_target_url(url: Optional[str]) -> ResolvedTarget:
     if not addresses:
         raise httpx.ConnectError(f"Could not resolve host '{host}'.")
 
-    if not _dev_mode() and not all(is_public_address(address) for address in addresses):
+    if not _private_targets_allowed() and not all(is_public_address(address) for address in addresses):
         raise _blocked_error(host)
-    return ResolvedTarget(url=parsed, address=addresses[0])
+    return ResolvedTarget(url=parsed, addresses=tuple(addresses))
 
 
 def target_origin(url: Optional[str]) -> Optional[Tuple[str, str, int]]:
@@ -218,15 +218,15 @@ def _host_header(parsed: httpx.URL) -> str:
 
 async def _send_pinned(
     method: str,
-    resolved: ResolvedTarget,
+    parsed: httpx.URL,
+    address: str,
     *,
     headers: Optional[Dict[str, str]],
     json: Any,
     data: Any,
     timeout: float,
 ) -> httpx.Response:
-    parsed = resolved.url
-    request_url = parsed.copy_with(host=resolved.address)
+    request_url = parsed.copy_with(host=address)
 
     request_headers = {
         key: value for key, value in (headers or {}).items() if key.lower() != "host"
@@ -301,13 +301,19 @@ async def send_target_request(
     try:
         async with asyncio.timeout(seconds):
             resolved = await resolve_target_url(url)
+            # A connect error means that no request was sent, so the next
+            # address is safe to try.
+            for address in resolved.addresses[:-1]:
+                try:
+                    return await _send_pinned(
+                        method.upper(), resolved.url, address,
+                        headers=headers, json=json, data=data, timeout=seconds,
+                    )
+                except httpx.ConnectError:
+                    continue
             return await _send_pinned(
-                method.upper(),
-                resolved,
-                headers=headers,
-                json=json,
-                data=data,
-                timeout=seconds,
+                method.upper(), resolved.url, resolved.addresses[-1],
+                headers=headers, json=json, data=data, timeout=seconds,
             )
     except TimeoutError as exc:
         raise httpx.TimeoutException(

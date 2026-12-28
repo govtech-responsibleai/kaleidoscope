@@ -148,25 +148,28 @@ class TestProbeEndpoint:
         )
         assert resp.status_code == 401
 
-    def test_probe_transport_failure_returns_error(self, auth_client, auth_headers):
-        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
-            mock_connector = AsyncMock()
-            mock_connector.probe.side_effect = Exception("DNS resolution failed")
-            mock_get.return_value = mock_connector
+    def test_probe_unresolvable_host_returns_error(self, auth_client, auth_headers, monkeypatch):
+        from src.common.connectors import outbound
 
-            resp = auth_client.post(
-                "/api/v1/targets/probe",
-                json={
-                    "endpoint_type": "http",
-                    "api_endpoint": "https://nope.example.com",
-                    "endpoint_config": {},
-                },
-                headers=auth_headers,
-            )
+        async def fail(host, port):
+            raise OSError("Name or service not known")
 
+        monkeypatch.setattr(outbound, "_resolve_host", fail)
+
+        resp = auth_client.post(
+            "/api/v1/targets/probe",
+            json={
+                "endpoint_type": "http",
+                "api_endpoint": "https://nope.example.com",
+                "endpoint_config": {},
+            },
+            headers=auth_headers,
+        )
+
+        assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is False
-        assert "DNS resolution failed" in data["error"]
+        assert "Could not resolve host" in data["error"]
 
     def test_probe_4xx_long_body_is_truncated(self, auth_client, auth_headers):
         with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
@@ -227,15 +230,15 @@ class TestProbeEndpoint:
             )
 
         assert resp.status_code == 400
-        assert "DEV_MODE" in resp.json()["detail"]
+        assert "ALLOW_PRIVATE_TARGETS" in resp.json()["detail"]
         mock_get.assert_not_called()
 
-    def test_probe_allows_private_address_in_dev_mode(
+    def test_probe_allows_private_address_when_private_targets_allowed(
         self, auth_client, auth_headers, mock_target_dns, monkeypatch
     ):
         from src.common.config import get_settings
 
-        monkeypatch.setattr(get_settings(), "dev_mode", True)
+        monkeypatch.setattr(get_settings(), "allow_private_targets", True)
         mock_target_dns[:] = ["10.20.30.40"]
 
         with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:

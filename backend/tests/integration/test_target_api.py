@@ -483,10 +483,10 @@ class TestTargetEndpointRules:
         assert response.status_code == 400
         assert response.json()["detail"]
 
-    def test_create_allows_local_url_in_dev_mode(self, auth_client, auth_headers, monkeypatch):
+    def test_create_allows_local_url_when_private_targets_allowed(self, auth_client, auth_headers, monkeypatch):
         from src.common.config import get_settings
 
-        monkeypatch.setattr(get_settings(), "dev_mode", True)
+        monkeypatch.setattr(get_settings(), "allow_private_targets", True)
         response = self._create(auth_client, auth_headers, "http://localhost:8000/chat")
 
         assert response.status_code == 201

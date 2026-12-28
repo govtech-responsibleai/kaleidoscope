@@ -51,7 +51,7 @@ By default, Kaleidoscope refuses endpoints that use these addresses:
 - Link-local addresses (`169.254.0.0/16` and `fe80::/10`), which include cloud metadata services
 - Unspecified, shared, multicast, and other reserved addresses
 
-If you save or test an endpoint that uses one of these addresses, you get a `400` error that explains the problem. To call a target on your own machine or on a private network during development, set `DEV_MODE=true`. See [Environment Variables](./2_environment-variables.md#development-mode).
+If you save or test an endpoint that uses one of these addresses, you get a `400` error that explains the problem. To call a target on your own machine or on a private network, set `ALLOW_PRIVATE_TARGETS=true`. See [Environment Variables](./2_environment-variables.md#private-target-addresses).
 
 Kaleidoscope does not follow redirects from the target. Each call has these limits:
 

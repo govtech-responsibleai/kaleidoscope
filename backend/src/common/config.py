@@ -21,10 +21,6 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
-    # Development mode. When true, target endpoints may use local and private
-    # addresses (for example localhost or 10.x). Keep false in production.
-    dev_mode: bool = False
-
     # Database Settings
     database_url: str = "postgresql://localhost:5432/kaleidoscope"
     database_echo: bool = False  # Set to True for SQL query logging
@@ -93,6 +89,10 @@ class Settings(BaseSettings):
 
     # Extensions (comma-separated list, e.g. "aibots,custom")
     kaleidoscope_extensions: str = ""
+
+    # When true, target endpoints may use local and private addresses (for
+    # example localhost or 10.x). Keep false unless the targets are internal.
+    allow_private_targets: bool = False
 
     # CORS (comma-separated list of allowed origins, merged with localhost defaults)
     cors_allowed_origins: str = ""

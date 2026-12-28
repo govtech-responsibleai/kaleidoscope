@@ -47,26 +47,28 @@ class TestTestConnectionEndpoint:
         assert data["model"] == "gpt-4"
         mock_connector.send_message.assert_awaited_once_with("Hello, this is a probe message.")
 
-    def test_connection_error_returns_failure(self, auth_client, auth_headers):
-        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
-            mock_connector = AsyncMock()
-            mock_connector.send_message.side_effect = Exception("Connection refused")
-            mock_get.return_value = mock_connector
+    def test_unresolvable_host_returns_failure(self, auth_client, auth_headers, monkeypatch):
+        from src.common.connectors import outbound
 
-            resp = auth_client.post(
-                "/api/v1/targets/test-connection",
-                json={
-                    "endpoint_type": "http",
-                    "api_endpoint": "https://bad-host.example.com",
-                    "endpoint_config": {"response_content_path": "output"},
-                },
-                headers=auth_headers,
-            )
+        async def fail(host, port):
+            raise OSError("Name or service not known")
+
+        monkeypatch.setattr(outbound, "_resolve_host", fail)
+
+        resp = auth_client.post(
+            "/api/v1/targets/test-connection",
+            json={
+                "endpoint_type": "http",
+                "api_endpoint": "https://bad-host.example.com",
+                "endpoint_config": {"response_content_path": "output"},
+            },
+            headers=auth_headers,
+        )
 
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is False
-        assert "Connection refused" in data["error"]
+        assert "Could not resolve host" in data["error"]
 
     def test_validation_error_returns_failure(self, auth_client, auth_headers):
         with patch("src.query_generation.api.routes.targets.validate_connector_config") as mock_val:

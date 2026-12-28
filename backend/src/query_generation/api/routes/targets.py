@@ -7,6 +7,8 @@ import json
 import logging
 import zipfile
 from typing import List, Optional
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -48,11 +50,17 @@ def _check_endpoint_for_storage(api_endpoint: Optional[str]) -> None:
 
 
 async def _check_endpoint_for_request(api_endpoint: str) -> None:
-    """Raise a 400 error when a target endpoint URL or its address is not allowed."""
+    """Raise a 400 error when a target endpoint URL or its address is not allowed.
+
+    A host that does not resolve is not refused here. The connector call
+    then fails, and the route reports that error as an unsuccessful result.
+    """
     try:
         await resolve_target_url(api_endpoint)
     except TargetUrlError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except httpx.ConnectError:
+        return
 
 
 def _uses_saved_http_secret(endpoint_config: Optional[dict]) -> bool:

@@ -23,9 +23,9 @@ from src.common.connectors.outbound import (
 
 
 @pytest.fixture
-def dev_mode(monkeypatch):
-    """Turn on DEV_MODE for one test."""
-    monkeypatch.setattr(get_settings(), "dev_mode", True)
+def allow_private_targets(monkeypatch):
+    """Turn on ALLOW_PRIVATE_TARGETS for one test."""
+    monkeypatch.setattr(get_settings(), "allow_private_targets", True)
 
 
 @pytest.fixture
@@ -105,13 +105,13 @@ class TestCheckTargetUrl:
         "http://api.localhost/",
     ])
     def test_local_and_private_literals_are_refused(self, url):
-        with pytest.raises(TargetUrlError, match="DEV_MODE"):
+        with pytest.raises(TargetUrlError, match="ALLOW_PRIVATE_TARGETS"):
             check_target_url(url)
 
     def test_public_https_url_is_allowed(self):
         assert check_target_url("https://api.example.com/v1/chat").host == "api.example.com"
 
-    def test_dev_mode_allows_local_addresses(self, dev_mode):
+    def test_allow_private_targets_allows_local_addresses(self, allow_private_targets):
         assert check_target_url("http://localhost:8000/").host == "localhost"
         assert check_target_url("http://10.0.0.5/api").host == "10.0.0.5"
 
@@ -138,10 +138,10 @@ class TestResolveTargetUrl:
             await resolve_target_url("https://mixed.example.com/api")
 
     @pytest.mark.asyncio
-    async def test_dev_mode_allows_private_answer(self, mock_target_dns, dev_mode):
+    async def test_allow_private_targets_allows_private_answer(self, mock_target_dns, allow_private_targets):
         mock_target_dns[:] = ["10.0.0.5"]
         resolved = await resolve_target_url("https://internal.example.com/api")
-        assert resolved.address == "10.0.0.5"
+        assert resolved.addresses == ("10.0.0.5",)
 
     @pytest.mark.asyncio
     async def test_unresolvable_host_raises_connect_error(self, monkeypatch):
@@ -179,6 +179,36 @@ class TestSendTargetRequest:
         assert sent.headers["host"] == "api.example.com"
         assert sent.extensions["sni_hostname"] == "api.example.com"
         assert str(response.request.url) == "https://api.example.com/v1/chat"
+
+    @pytest.mark.asyncio
+    async def test_tries_next_checked_address_when_connect_fails(self, mock_target_dns, transport):
+        mock_target_dns[:] = ["2606:4700::1111", "93.184.216.34"]
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "2606:4700::1111":
+                raise httpx.ConnectError("Network is unreachable", request=request)
+            return httpx.Response(200, json={"ok": True})
+
+        transport["handler"] = handler
+
+        response = await send_target_request("GET", "https://dual.example.com/", timeout=10)
+
+        assert response.json() == {"ok": True}
+        assert [r.url.host for r in transport["requests"]] == ["2606:4700::1111", "93.184.216.34"]
+
+    @pytest.mark.asyncio
+    async def test_raises_connect_error_when_every_address_fails(self, mock_target_dns, transport):
+        mock_target_dns[:] = ["93.184.216.34", "93.184.216.35"]
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused", request=request)
+
+        transport["handler"] = handler
+
+        with pytest.raises(httpx.ConnectError):
+            await send_target_request("GET", "https://down.example.com/", timeout=10)
+
+        assert len(transport["requests"]) == 2
 
     @pytest.mark.asyncio
     async def test_redirects_are_not_followed(self, transport):
