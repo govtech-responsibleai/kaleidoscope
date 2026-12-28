@@ -64,7 +64,8 @@ services:
         required: false
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000
-      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    # Next.js puts NEXT_PUBLIC_* values into the bundle at build time, so set
+    # NEXT_PUBLIC_GOOGLE_CLIENT_ID in frontend/.env before the image is built.
     depends_on:
       - backend
     networks:

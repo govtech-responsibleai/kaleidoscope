@@ -43,13 +43,22 @@ curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
 
 ## Google Sign-In
 
-Google Sign-In is optional. To enable it, create an OAuth 2.0 Client ID in Google Cloud Console, then set the same client ID for the backend and frontend:
+Google Sign-In is optional. To enable it, create an OAuth 2.0 Client ID in Google Cloud Console, then set the same client ID for the backend and frontend.
+
+In `backend/.env`:
 
 ```bash
 GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
-NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 ALLOWED_EMAIL_DOMAINS=gov.sg,tech.gov.sg
 ```
+
+In `frontend/.env`:
+
+```bash
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
+```
+
+Next.js puts `NEXT_PUBLIC_GOOGLE_CLIENT_ID` into the frontend bundle at build time. After you change it, rebuild the frontend with `docker compose build frontend`. Docker Compose does not read a root `.env` for these values. If an earlier setup kept `GOOGLE_CLIENT_ID`, `ALLOWED_EMAIL_DOMAINS` or `DEMO_TARGET_*` in a root `.env`, move them to `backend/.env`.
 
 `ALLOWED_EMAIL_DOMAINS` is required for Google Sign-In. It uses exact domain matching, so `gov.sg` does not include `agency.gov.sg`. Leave it empty to reject all Google sign-ins.
 
