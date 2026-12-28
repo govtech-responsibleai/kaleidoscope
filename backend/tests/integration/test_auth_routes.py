@@ -47,6 +47,22 @@ class TestLoginEndpoint:
         assert response.status_code == 401
         assert "Incorrect username or password" in response.json()["detail"]
 
+    @patch('src.common.auth.routes.verify_password')
+    def test_correct_login_clears_failed_attempts(self, mock_verify, auth_client, test_user):
+        """A correct login resets the count, so the next 4 failures do not lock the user."""
+        def login(password_ok: bool):
+            mock_verify.return_value = password_ok
+            return auth_client.post(
+                "/api/v1/auth/login",
+                data={"username": "testuser", "password": "any"},
+            )
+
+        assert [login(False).status_code for _ in range(4)] == [401] * 4
+        assert login(True).status_code == 200
+        assert [login(False).status_code for _ in range(4)] == [401] * 4
+        assert login(False).status_code == 401
+        assert login(False).status_code == 429
+
     def test_login_with_unknown_user_returns_401(self, auth_client):
         """Test login with unknown username returns 401."""
         response = auth_client.post(

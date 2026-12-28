@@ -27,7 +27,7 @@ For production, do not use the dev defaults. Set strong values for `JWT_SECRET_K
 
 ```bash
 SEED_ADMIN_USERNAME=admin
-SEED_ADMIN_PASSWORD=change-me-to-a-long-password
+SEED_ADMIN_PASSWORD=change-me
 ```
 
 Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
@@ -51,7 +51,15 @@ The password login counts failed attempts. After 5 failed attempts for one usern
 
 The counts are kept in the memory of the backend process. A restart clears them. If you run more than one backend process, each process keeps its own counts.
 
-The limit uses the client IP that the backend sees. If a reverse proxy is in front of the backend, configure it to pass the real client address. Otherwise all users share one IP count.
+The limit uses the client IP that the backend sees. Behind a reverse proxy or load balancer, that IP is the proxy's address, so all users share one IP count. Then 20 failed logins from any users block every login for 15 minutes.
+
+To use the real client IP, the proxy must send `X-Forwarded-For`, and the backend must trust the proxy. Set `FORWARDED_ALLOW_IPS` in the backend environment to the proxy's IP addresses or CIDR ranges, separated by commas:
+
+```bash
+FORWARDED_ALLOW_IPS=10.0.0.0/8
+```
+
+Uvicorn reads this variable when it starts. The default is `127.0.0.1`, which trusts only a proxy on the same host. Use `*` only when clients cannot reach the backend directly, because a client can then set any IP in the header.
 
 ## Google Sign-In
 

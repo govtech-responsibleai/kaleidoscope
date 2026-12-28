@@ -191,6 +191,7 @@ def login(
             detail="User account is disabled",
         )
 
+    login_limiter.record_success(form_data.username)
     access_token = create_access_token(user.id)
     return TokenResponse(
         access_token=access_token,
