@@ -22,6 +22,8 @@ import Image from "next/image";
 
 type AuthMode = "signin" | "signup";
 
+const MIN_PASSWORD_LENGTH = 12;
+
 export default function LoginPage() {
   const router = useRouter();
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
@@ -53,6 +55,11 @@ export default function LoginPage() {
     e.preventDefault();
     setError("");
 
+    if (mode === "signup" && password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      return;
+    }
+
     if (mode === "signup" && password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -67,12 +74,14 @@ export default function LoginPage() {
       }
       router.push("/");
     } catch (err) {
-      if (mode === "signin") {
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        setError("Too many failed sign-in attempts. Please wait a few minutes and try again.");
+      } else if (mode === "signin") {
         setError("Invalid username or password");
       } else if (axios.isAxiosError(err) && err.response?.status === 403) {
-        setError("This email has not been invited to sign up. Please contact the organiser.");
-      } else if (axios.isAxiosError(err) && err.response?.status === 400) {
-        setError("An account with this email already exists. Try signing in instead.");
+        setError(
+          "Unable to sign up with this email. If you already have an account, sign in. Otherwise, contact the organiser for an invitation."
+        );
       } else {
         setError("Unable to create your account. Please try again.");
       }
@@ -156,6 +165,7 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               margin="normal"
               required
+              helperText={isSignup ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
             />
             {isSignup && (
               <TextField
