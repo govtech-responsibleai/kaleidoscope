@@ -1,8 +1,8 @@
 """
 Service for generating answers from target application endpoints.
 
-Uses the connector abstraction to support AIBots, generic HTTP, and
-any future endpoint types.
+Uses the connector abstraction to support generic HTTP and any
+future endpoint types.
 """
 
 import asyncio

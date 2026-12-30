@@ -24,7 +24,7 @@ backend/src/
     prompts/
       templates/    Jinja2 Markdown prompt templates
     services/       Shared services (export, rubric classification)
-  extensions/       Optional connectors (e.g. aibots/)
+  extensions/       Optional connector extensions
   query_generation/ Personas, questions, answers, KB, web search
   scoring/          Claims, judge scoring, metrics, QA jobs
 ```

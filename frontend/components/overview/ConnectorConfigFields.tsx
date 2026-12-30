@@ -210,11 +210,6 @@ export function validateEndpointConfig(endpointType: string, config: EndpointCon
       return bodyTemplateError;
     }
   }
-  if (endpointType === "aibots") {
-    if (!String(config.api_key || "").trim() && !config.managed_api_key?.is_configured) {
-      return "Enter an API key.";
-    }
-  }
   return null;
 }
 
@@ -252,7 +247,6 @@ export default function ConnectorConfigFields({
   const [probeResult, setProbeResult] = useState<ProbeResponse | null>(null);
   const [showRawJson, setShowRawJson] = useState(false);
   const [showAuthToken, setShowAuthToken] = useState(false);
-  const [showApiKey, setShowApiKey] = useState(false);
   const [headerRows, setHeaderRows] = useState<KeyValueRow[]>(() => headersToRows(config.headers));
   const [metadataRows, setMetadataRows] = useState<KeyValueRow[]>(() =>
     metadataToRows(config.metadata_fields, config.response_model_path),
@@ -953,32 +947,6 @@ export default function ConnectorConfigFields({
     );
   };
 
-  const renderAibotsConfig = () =>
-    wrapField("API Key",
-      <TextField
-        {...(!isForm && { label: "API Key", required: !config.managed_api_key?.is_configured })}
-        fullWidth
-        type={showApiKey ? "text" : "password"}
-        placeholder={config.managed_api_key?.is_configured ? config.managed_api_key.masked_value || "Saved key" : "Enter API key"}
-        helperText={config.managed_api_key?.is_configured ? "A key is saved. Enter a new key to replace it." : undefined}
-        value={config.api_key || ""}
-        onChange={(e) => onConfigField("api_key", e.target.value)}
-        disabled={disabled}
-        size="small"
-        slotProps={{
-          input: {
-            endAdornment: (
-              <InputAdornment position="end">
-                <IconButton size="small" onClick={() => setShowApiKey((v) => !v)} edge="end" tabIndex={-1}>
-                  {showApiKey ? <IconEyeOff size={16} stroke={2} /> : <IconEye size={16} stroke={2} />}
-                </IconButton>
-              </InputAdornment>
-            ),
-          },
-        }}
-      />
-    );
-
   const renderGenericConfig = () =>
     wrapField("Config",
       <TextField
@@ -1030,9 +998,6 @@ export default function ConnectorConfigFields({
   switch (endpointType) {
     case "http":
       configFields = renderHttpConfig();
-      break;
-    case "aibots":
-      configFields = renderAibotsConfig();
       break;
     default:
       configFields = renderGenericConfig();

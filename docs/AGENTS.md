@@ -111,7 +111,7 @@ Kaleidoscope logo at `static/img/kaleidoscope-logo.png`.
 
 ### Exclusions (do not include in public docs)
 - Agency names or specific agency use cases
-- WOG/AIBots connector internals or protocol details
+- WOG-internal connector internals or protocol details
 - Internal deployment specifics (infra, cluster configs)
 
 ### Technical

@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     seed_admin_username: Optional[str] = None
     seed_admin_password: Optional[str] = None
 
-    # Extensions (comma-separated list, e.g. "aibots,custom")
+    # Extensions (comma-separated list, e.g. "custom")
     kaleidoscope_extensions: str = ""
 
     # When true, target endpoints may use local and private addresses (for

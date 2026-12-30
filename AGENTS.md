@@ -36,7 +36,7 @@ backend/src/
     models/         Pydantic request/response schemas
     prompts/
       templates/    Jinja2 Markdown prompt templates
-  extensions/       Optional connectors (e.g. aibots/)
+  extensions/       Optional connector extensions
   query_generation/ Personas, questions, KB, web search
   scoring/          Claims, judge scoring, metrics, QA jobs
 ```

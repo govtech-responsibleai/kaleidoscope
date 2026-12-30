@@ -295,14 +295,14 @@ class Question(Base):
 
 
 class Answer(Base):
-    """Generated answer from AIBots API for a question."""
+    """Generated answer from the target application for a question."""
     __tablename__ = "answers"
 
     id = Column(Integer, primary_key=True, index=True)
     question_id = Column(Integer, ForeignKey("questions.id", ondelete="CASCADE"), nullable=False, index=True)
     snapshot_id = Column(Integer, ForeignKey("snapshots.id", ondelete="CASCADE"), nullable=False, index=True)
 
-    # AIBots identifiers
+    # Connector conversation identifiers (optional)
     chat_id = Column(String, nullable=True)
     message_id = Column(String, nullable=True)
 
