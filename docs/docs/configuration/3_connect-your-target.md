@@ -53,6 +53,8 @@ By default, Kaleidoscope refuses endpoints that use these addresses:
 
 If you save or test an endpoint that uses one of these addresses, you get a `400` error that explains the problem. To call a target on your own machine or on a private network, set `ALLOW_PRIVATE_TARGETS=true`. See [Environment Variables](./2_environment-variables.md#private-target-addresses).
 
+If the backend has an `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` setting, target calls go through that proxy, except for hosts in `NO_PROXY`. The backend still resolves the host and checks every address first, so it needs working DNS. The proxy then connects by host name.
+
 Kaleidoscope does not follow redirects from the target. Each call has these limits:
 
 - The connector `timeout` is clamped to between 1 and 120 seconds. The default is 60 seconds. The timeout is also the total time allowed for the call.

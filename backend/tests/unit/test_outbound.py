@@ -30,18 +30,33 @@ def allow_private_targets(monkeypatch):
 
 @pytest.fixture
 def transport(monkeypatch):
-    """Route outbound httpx clients to a mock transport and record requests."""
-    state = {"requests": [], "handler": None}
+    """Route outbound httpx clients to a mock transport and record requests.
+
+    ``state["proxies"]`` records the proxy of each transport that was built.
+    Proxy variables are cleared, so tests set the ones they need.
+    """
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+
+    state = {"requests": [], "handler": None, "proxies": []}
 
     async def handle(request: httpx.Request) -> httpx.Response:
         state["requests"].append(request)
         return await state["handler"](request)
 
     real_client = httpx.AsyncClient
+    real_transport = httpx.AsyncHTTPTransport
+
+    def transport_factory(*args, proxy=None, **kwargs):
+        state["proxies"].append(proxy)
+        return real_transport(*args, proxy=proxy, **kwargs)
 
     def client_factory(**kwargs):
+        kwargs.pop("transport", None)
         return real_client(transport=httpx.MockTransport(handle), **kwargs)
 
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport_factory)
     monkeypatch.setattr(httpx, "AsyncClient", client_factory)
     return state
 
@@ -209,6 +224,42 @@ class TestSendTargetRequest:
             await send_target_request("GET", "https://down.example.com/", timeout=10)
 
         assert len(transport["requests"]) == 2
+
+    @pytest.mark.asyncio
+    async def test_env_proxy_sends_by_host_name(self, mock_target_dns, transport, monkeypatch):
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+        transport["handler"] = _reply(200, json={"ok": True})
+
+        response = await send_target_request("GET", "https://api.example.com/v1", timeout=10)
+
+        assert response.json() == {"ok": True}
+        assert transport["proxies"] == ["http://proxy.internal:3128"]
+        sent = transport["requests"][0]
+        assert sent.url.host == "api.example.com"
+        assert "sni_hostname" not in sent.extensions
+
+    @pytest.mark.asyncio
+    async def test_env_proxy_still_refuses_private_answer(self, mock_target_dns, transport, monkeypatch):
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+        mock_target_dns[:] = ["10.0.0.5"]
+        transport["handler"] = _reply(200)
+
+        with pytest.raises(TargetUrlError):
+            await send_target_request("GET", "https://internal.example.com/", timeout=10)
+
+        assert transport["requests"] == []
+
+    @pytest.mark.asyncio
+    async def test_no_proxy_host_is_pinned_without_proxy(self, mock_target_dns, transport, monkeypatch):
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:3128")
+        monkeypatch.setenv("NO_PROXY", "api.example.com")
+        mock_target_dns[:] = ["93.184.216.34"]
+        transport["handler"] = _reply(200)
+
+        await send_target_request("GET", "https://api.example.com/", timeout=10)
+
+        assert transport["proxies"] == [None]
+        assert transport["requests"][0].url.host == "93.184.216.34"
 
     @pytest.mark.asyncio
     async def test_redirects_are_not_followed(self, transport):

@@ -9,6 +9,9 @@ function:
   non-public addresses (unless ``ALLOW_PRIVATE_TARGETS`` is on),
 - connects only to the addresses that it checked, in DNS order, so a second
   DNS answer cannot change the destination,
+- when an HTTP_PROXY, HTTPS_PROXY or ALL_PROXY setting applies to the URL,
+  sends the request by host name through that proxy (the proxy does its own
+  DNS lookup, so the request cannot be pinned to an address),
 - does not follow redirects,
 - clamps the timeout and applies it as a total deadline,
 - stops reading when the response body is larger than ``MAX_RESPONSE_BYTES``.
@@ -18,6 +21,7 @@ import asyncio
 import contextlib
 import ipaddress
 import socket
+import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -216,26 +220,37 @@ def _host_header(parsed: httpx.URL) -> str:
     return host
 
 
-async def _send_pinned(
+def _env_proxy(parsed: httpx.URL) -> Optional[str]:
+    """Return the proxy URL from the environment for this URL, if one applies."""
+    proxies = urllib.request.getproxies_environment()
+    proxy = proxies.get(parsed.scheme) or proxies.get("all")
+    if not proxy or urllib.request.proxy_bypass_environment(parsed.host, proxies):
+        return None
+    return proxy
+
+
+async def _send_once(
     method: str,
     parsed: httpx.URL,
-    address: str,
     *,
+    address: Optional[str],
+    proxy: Optional[str],
     headers: Optional[Dict[str, str]],
     json: Any,
     data: Any,
     timeout: float,
 ) -> httpx.Response:
-    request_url = parsed.copy_with(host=address)
-
     request_headers = {
         key: value for key, value in (headers or {}).items() if key.lower() != "host"
     }
-    request_headers["Host"] = _host_header(parsed)
-
     extensions: Dict[str, Any] = {}
-    if parsed.scheme == "https" and _ip_literal(parsed.host) is None:
-        extensions["sni_hostname"] = parsed.host
+    if address is None:
+        request_url = parsed
+    else:
+        request_url = parsed.copy_with(host=address)
+        request_headers["Host"] = _host_header(parsed)
+        if parsed.scheme == "https" and _ip_literal(parsed.host) is None:
+            extensions["sni_hostname"] = parsed.host
 
     request_kwargs: Dict[str, Any] = {"headers": request_headers, "extensions": extensions}
     if json is not None:
@@ -243,7 +258,12 @@ async def _send_pinned(
     if data is not None:
         request_kwargs["data"] = data
 
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+    # An explicit transport makes httpx ignore proxy variables, so only the
+    # proxy chosen here is used. CA bundle variables still apply.
+    transport = httpx.AsyncHTTPTransport(proxy=proxy)
+    async with httpx.AsyncClient(
+        transport=transport, timeout=timeout, follow_redirects=False
+    ) as client:
         async with client.stream(method, request_url, **request_kwargs) as response:
             chunks: List[bytes] = []
             size = 0
@@ -301,19 +321,23 @@ async def send_target_request(
     try:
         async with asyncio.timeout(seconds):
             resolved = await resolve_target_url(url)
+            send = dict(headers=headers, json=json, data=data, timeout=seconds)
+            proxy = _env_proxy(resolved.url)
+            if proxy is not None:
+                return await _send_once(
+                    method.upper(), resolved.url, address=None, proxy=proxy, **send
+                )
             # A connect error means that no request was sent, so the next
             # address is safe to try.
             for address in resolved.addresses[:-1]:
                 try:
-                    return await _send_pinned(
-                        method.upper(), resolved.url, address,
-                        headers=headers, json=json, data=data, timeout=seconds,
+                    return await _send_once(
+                        method.upper(), resolved.url, address=address, proxy=None, **send
                     )
                 except httpx.ConnectError:
                     continue
-            return await _send_pinned(
-                method.upper(), resolved.url, resolved.addresses[-1],
-                headers=headers, json=json, data=data, timeout=seconds,
+            return await _send_once(
+                method.upper(), resolved.url, address=resolved.addresses[-1], proxy=None, **send
             )
     except TimeoutError as exc:
         raise httpx.TimeoutException(
