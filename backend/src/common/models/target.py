@@ -109,7 +109,6 @@ class ProbeResponse(BaseModel):
     success: bool
     status_code: Optional[int] = None
     raw_body: Optional[Any] = None
-    headers: Optional[Dict[str, str]] = None
     error: Optional[str] = None
 
 

@@ -4,7 +4,7 @@ Unit tests for the AIBots connector.
 
 import pytest
 import httpx
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, patch
 
 from src.extensions.aibots.connector import AibotsConnector
 from src.common.connectors.base import ConnectorResponse
@@ -59,40 +59,24 @@ class TestAibotsConnector:
             {"api_key": "test_key"},
         )
 
-        # Mock httpx.AsyncClient
-        mock_client = MagicMock()
+        calls = []
 
-        # Chat creation response
-        chat_resp = Mock()
-        chat_resp.json.return_value = {"id": "chat_123"}
-        chat_resp.raise_for_status = Mock()
+        async def fake_send(method, url, **kwargs):
+            calls.append((method, url, kwargs))
+            request = httpx.Request(method, url)
+            if url.endswith("/chats"):
+                return httpx.Response(200, json={"id": "chat_123"}, request=request)
+            return httpx.Response(200, json=SAMPLE_AIBOTS_RESPONSE, request=request)
 
-        # Message response
-        msg_resp = Mock()
-        msg_resp.json.return_value = SAMPLE_AIBOTS_RESPONSE
-        msg_resp.raise_for_status = Mock()
-
-        call_count = 0
-
-        async def mock_post(url, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if "/chats" in url and "/messages" not in url:
-                return chat_resp
-            return msg_resp
-
-        mock_client.post = mock_post
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        original = httpx.AsyncClient
-
-        try:
-            httpx.AsyncClient = lambda **kw: mock_client
+        with patch("src.extensions.aibots.connector.send_target_request", side_effect=fake_send):
             result = await conn.send_message("What is MediShield?")
-        finally:
-            httpx.AsyncClient = original
 
+        assert [call[1] for call in calls] == [
+            "https://api.test.com/v1/api/chats",
+            "https://api.test.com/v1/api/chats/chat_123/messages?streaming=false&cloak=false",
+        ]
+        assert calls[0][2]["timeout"] == 30
+        assert calls[1][2]["timeout"] == 60
         assert isinstance(result, ConnectorResponse)
         assert result.content == "MediShield Life is a basic health insurance plan."
         assert result.model == "azure~openai.gpt-5-mini"
@@ -152,3 +136,26 @@ class TestAibotsConnector:
         )
         assert conn.config["agents"] == ["uuid1"]
         assert conn.config["model"] == "azure~openai.gpt-5"
+
+    @pytest.mark.asyncio
+    async def test_target_error_status_raises(self):
+        """A 4xx reply from chat creation raises httpx.HTTPStatusError."""
+        conn = AibotsConnector("https://api.test.com", {"api_key": "k"})
+
+        async def fake_send(method, url, **kwargs):
+            return httpx.Response(401, text="denied", request=httpx.Request(method, url))
+
+        with patch("src.extensions.aibots.connector.send_target_request", side_effect=fake_send):
+            with pytest.raises(httpx.HTTPStatusError):
+                await conn.send_message("hello")
+
+    @pytest.mark.asyncio
+    async def test_send_message_refuses_private_endpoint(self, mock_target_dns):
+        """The AIBots connector uses the shared endpoint address check."""
+        from src.common.connectors.outbound import TargetUrlError
+
+        mock_target_dns[:] = ["10.0.0.8"]
+        conn = AibotsConnector("https://bots.internal.example", {"api_key": "k"})
+
+        with pytest.raises(TargetUrlError, match="private"):
+            await conn.send_message("hello")

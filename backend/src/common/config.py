@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     # Extensions (comma-separated list, e.g. "aibots,custom")
     kaleidoscope_extensions: str = ""
 
+    # When true, target endpoints may use local and private addresses (for
+    # example localhost or 10.x). Keep false unless the targets are internal.
+    allow_private_targets: bool = False
+
     # CORS (comma-separated list of allowed origins, merged with localhost defaults)
     cors_allowed_origins: str = ""
 

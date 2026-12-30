@@ -71,6 +71,14 @@ DEMO_TARGET_HEADERS={"Content-Type":"application/json","X-API-Key":"<secret-from
 
 These variables configure the optional starter target created for new users (Google Sign-In and self-signup). They only apply when `DEMO_TARGET_ENDPOINT` is set. See [Authentication](./2_authentication.md#initial-demo-target-for-new-users) for details.
 
+## Private Target Addresses
+
+```bash
+ALLOW_PRIVATE_TARGETS=false
+```
+
+By default (`ALLOW_PRIVATE_TARGETS=false`), target endpoints must use public addresses. Kaleidoscope refuses loopback, private, link-local, cloud metadata, and other reserved addresses. Set `ALLOW_PRIVATE_TARGETS=true` to allow these addresses, for example to test a chatbot on `localhost` or to evaluate a chatbot on an internal host. This setting changes only the target address check. Turn it on only when the targets that you evaluate are internal, because any user can then point a target at an internal address. See [Connect Your Target](./3_connect-your-target.md#allowed-endpoint-addresses).
+
 ## LLM Provider Keys
 
 ```bash

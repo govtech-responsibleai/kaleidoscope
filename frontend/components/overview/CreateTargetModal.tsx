@@ -18,7 +18,7 @@ import {
   MenuItem,
   IconButton,
 } from "@mui/material";
-import { targetApi, kbDocumentApi, webSearchApi } from "@/lib/api";
+import { getApiErrorMessage, targetApi, kbDocumentApi, webSearchApi } from "@/lib/api";
 import { TargetCreate } from "@/lib/types";
 import ConnectorConfigFields, { getHttpUrlError, validateEndpointConfig } from "./ConnectorConfigFields";
 import PendingDocumentsPanel from "./PendingDocumentsPanel";
@@ -232,7 +232,7 @@ export default function CreateTargetModal({
       onClose();
     } catch (error) {
       console.error("Failed to create target:", error);
-      setError("Failed to create target. Please try again.");
+      setError(getApiErrorMessage(error, "Failed to create target. Please try again."));
     } finally {
       setLoading(false);
     }

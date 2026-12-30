@@ -15,7 +15,7 @@ import {
 } from "@mui/material";
 import { IconChevronDown } from "@tabler/icons-react";
 import { useParams } from "next/navigation";
-import { targetApi, webSearchApi } from "@/lib/api";
+import { getApiErrorMessage, targetApi, webSearchApi } from "@/lib/api";
 import { TargetResponse, TargetStats, TargetUpdate } from "@/lib/types";
 import DocumentList from "@/components/overview/DocumentList";
 import ConnectorConfigFields, { getHttpUrlError, validateEndpointConfig } from "@/components/overview/ConnectorConfigFields";
@@ -174,6 +174,7 @@ export default function TargetOverview() {
       await fetchData();
     } catch (error) {
       console.error("Failed to update target:", error);
+      setUpdateError(getApiErrorMessage(error, "Failed to update target."));
     } finally {
       setUpdateLoading(false);
     }

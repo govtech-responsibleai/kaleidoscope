@@ -26,7 +26,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { EndpointConfig, HttpAuthPreset, ManagedHttpAuthConfig, ProbeResponse } from "@/lib/types";
-import { targetApi } from "@/lib/api";
+import { getApiErrorMessage, targetApi } from "@/lib/api";
 import { groupColors } from "@/lib/theme";
 import { actionIconProps, compactActionIconProps } from "@/lib/styles";
 
@@ -326,8 +326,7 @@ export default function ConnectorConfigFields({
       });
       setProbeResult(res.data);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Probe failed";
-      setProbeResult({ success: false, error: message });
+      setProbeResult({ success: false, error: getApiErrorMessage(err, "Probe failed") });
     } finally {
       setProbing(false);
     }
@@ -349,8 +348,7 @@ export default function ConnectorConfigFields({
       });
       setTestResult(res.data);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Connection test failed";
-      setTestResult({ success: false, error: message });
+      setTestResult({ success: false, error: getApiErrorMessage(err, "Connection test failed") });
     } finally {
       setTesting(false);
     }
