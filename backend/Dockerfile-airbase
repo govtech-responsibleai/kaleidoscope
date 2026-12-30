@@ -6,17 +6,17 @@ WORKDIR /app
 USER root
 RUN apt-get update && apt-get install -y \
     postgresql-client \
-    wget \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Corporate proxy intercepts TLS, so huggingface.co (and other HTTPS hosts) fail
-# with SSL: CERTIFICATE_VERIFY_FAILED at build time. Install the Cloudflare/corp
-# root CA into the system bundle and point SSL_CERT_FILE at it — httpx (used by
-# huggingface_hub) honors SSL_CERT_FILE, so the Nemotron download below succeeds.
-RUN wget --no-check-certificate -q -O /usr/local/share/ca-certificates/Cloudflare_CA.crt \
-    https://seed-general-public-files.s3.ap-southeast-1.amazonaws.com/seed-cloudflare-root-certs/Cloudflare_CA.pem \
-    && update-ca-certificates
+# The corporate proxy replaces TLS certificates, so huggingface.co and other
+# HTTPS hosts fail with SSL: CERTIFICATE_VERIFY_FAILED at build time. Install the
+# proxy root CA into the system bundle and point SSL_CERT_FILE at it. httpx (used
+# by huggingface_hub) reads SSL_CERT_FILE, so the Nemotron download below works.
+# The CA file is committed in certs/, so the build does not download it. See
+# backend/Dockerfile for the command that updates the file.
+COPY certs/Cloudflare_CA.crt /usr/local/share/ca-certificates/Cloudflare_CA.crt
+RUN update-ca-certificates
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv

@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
+    # Local development only. When true, the backend starts with weak or
+    # missing secrets (it logs a warning) and seeds the dev admin account.
+    # Never set DEV_MODE on a host that other people can reach.
+    dev_mode: bool = False
+
     # Database Settings
     database_url: str = "postgresql://localhost:5432/kaleidoscope"
     database_echo: bool = False  # Set to True for SQL query logging
@@ -83,7 +88,8 @@ class Settings(BaseSettings):
     demo_target_body_template: Optional[str] = None
     demo_target_headers: Optional[str] = None
 
-    # Admin seed (creates admin user on startup if both set and user doesn't exist)
+    # Admin seed (creates admin user on startup if both set and user doesn't exist).
+    # SEED_ADMIN_PASSWORD must pass the startup check in src/common/startup_checks.py.
     seed_admin_username: Optional[str] = None
     seed_admin_password: Optional[str] = None
 

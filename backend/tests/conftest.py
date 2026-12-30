@@ -11,8 +11,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key")
-os.environ.setdefault("ADMIN_API_KEY", "test-admin-key")
+# Test-only values. They are long enough to pass the startup check in
+# src/common/startup_checks.py. Tests never connect to DATABASE_URL.
+os.environ.setdefault("JWT_SECRET_KEY", "pytest-jwt-secret-key-not-for-real-use")
+os.environ.setdefault("ADMIN_API_KEY", "pytest-admin-api-key-not-for-real-use")
+os.environ.setdefault("DATABASE_URL", "postgresql://kaleidoscope:pytest-database-password@localhost:5432/kaleidoscope_test")
+os.environ.setdefault("DEV_MODE", "false")
 
 from src.common.database.connection import Base
 from src.common.database.repositories.target_rubric_repo import TargetRubricRepository

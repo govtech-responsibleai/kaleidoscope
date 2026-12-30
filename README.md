@@ -16,14 +16,15 @@ For both setup and development, direct your agent to **[`AGENTS.md`](AGENTS.md)*
 git clone https://github.com/govtech-responsibleai/kaleidoscope.git
 
 cd kaleidoscope
-cp .env.example .env          # add your LLM API key — see [Providers](#providers)
+cp backend/.env.example backend/.env    # add your LLM API key, see Providers below
+cd backend && python3 scripts/generate_secret.py >> .env && cd ..
 
-docker compose up -d   # log in: dev / dev
+docker compose up -d
 ```
 
-Head to `http://localhost:3000 ` to view your app.
+Head to `http://localhost:3000` to view your app.
 
-A default admin user (`dev` / `dev`) is created on first startup. Add more users via the admin panel once logged in.
+The script adds random secrets and a first admin user to `backend/.env`. Log in with username `admin` and the `SEED_ADMIN_PASSWORD` value from `backend/.env`. Add more users on the Administration page once logged in. The backend does not start without these secrets. See [DOCKER.md](DOCKER.md#environment-variables) for details and for `DEV_MODE`.
 
 ## 🔭 What can you do with Kaleidoscope?
 
@@ -72,6 +73,7 @@ Default models and the full list live in [`backend/src/common/llm/provider_catal
 ```bash
 git clone https://github.com/govtech-responsibleai/kaleidoscope.git
 cd kaleidoscope
+# set up backend/.env first, see Human Quickstart
 docker compose up -d
 ```
 
@@ -101,14 +103,13 @@ cd frontend && npm run test:ui            # frontend (Playwright, no backend nee
 
 Configure your images in [`docker-compose.yml`](docker-compose.yml) and the [`backend/Dockerfile`](backend/Dockerfile) / [`frontend/Dockerfile`](frontend/Dockerfile).
 
-**Before deploying to production** rotate the dev secrets to strong random values:
+**Before deploying to production**, generate new random secrets for the deployment and do not set `DEV_MODE`:
 
 ```bash
-# Run twice — once for JWT_SECRET_KEY, once for ADMIN_API_KEY
-cd backend && uv run python scripts/generate_secret.py
+cd backend && python3 scripts/generate_secret.py
 ```
 
-Set the outputs in `.env` or your deployment environment.
+Put the output in `backend/.env` (Compose) or in your deployment environment. Airbase deploys read `backend/.env.default`, which the operator owns. The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the database password is missing, short, or a published example value.
 
 Optional Google Sign-In is configured with `GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, and `ALLOWED_EMAIL_DOMAINS`. Domains are exact-match only. If you keep the demo target variables from `.env.example`, replace the sample endpoint, response path, body template, and headers before users sign in. Full reference: [Authentication](docs/docs/configuration/2_authentication.md).
 
