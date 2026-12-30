@@ -5,12 +5,18 @@ Loads .md prompt templates and substitutes variables.
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import Dict, Any
 
-from jinja2 import Environment, FileSystemLoader, Template, TemplateNotFound
+from jinja2 import Environment, FileSystemLoader, Template, TemplateError, TemplateNotFound
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 logger = logging.getLogger(__name__)
+
+
+class PromptRenderError(ValueError):
+    """Raised when a prompt template from a string cannot be rendered."""
 
 
 class PromptTemplateLoader:
@@ -32,6 +38,13 @@ class PromptTemplateLoader:
         self.templates_dir = templates_dir
         self.env = Environment(
             loader=FileSystemLoader(templates_dir),
+            trim_blocks=True,
+            lstrip_blocks=True,
+        )
+        # Template text that comes from users or from an LLM is rendered in a
+        # sandbox. The sandbox blocks access to Python internals and does not
+        # let the template change the objects that it receives.
+        self.string_env = ImmutableSandboxedEnvironment(
             trim_blocks=True,
             lstrip_blocks=True,
         )
@@ -86,7 +99,11 @@ class PromptTemplateLoader:
 
     def render_from_string(self, template_string: str, **variables) -> str:
         """
-        Render a template from a string (not a file).
+        Render a template from a string in a sandboxed environment.
+
+        Use this for template text that a user can edit or that an LLM wrote.
+        The template can read the variables that it receives. It cannot reach
+        Python internals or change the variables.
 
         Args:
             template_string: Template content as string
@@ -94,10 +111,16 @@ class PromptTemplateLoader:
 
         Returns:
             Rendered prompt string
+
+        Raises:
+            PromptRenderError: If the template has a syntax error or the
+                sandbox refuses an operation in it.
         """
-        template = self.env.from_string(template_string)
-        rendered = template.render(**variables)
-        return rendered
+        try:
+            template = self.string_env.from_string(template_string)
+            return template.render(**variables)
+        except TemplateError as e:
+            raise PromptRenderError(f"Prompt template could not be rendered: {e}") from e
 
     def list_templates(self) -> list[str]:
         """
@@ -115,6 +138,23 @@ class PromptTemplateLoader:
             for f in templates_path.iterdir()
             if f.is_file() and f.suffix in [".md", ".txt"]
         ]
+
+
+def escape_template_text(text: str) -> str:
+    """
+    Make text safe to put into Jinja2 template source.
+
+    Each "{" that starts a Jinja2 delimiter ("{{", "{%" or "{#") is replaced
+    with an expression that outputs "{". The rendered result is the same as
+    the input text, and the text is never parsed as template code.
+
+    Args:
+        text: Plain text, such as a rubric name or criteria.
+
+    Returns:
+        Text that renders back to the input.
+    """
+    return re.sub(r"\{(?=[{%#])", '{{ "{" }}', text)
 
 
 # Global instance for convenience
