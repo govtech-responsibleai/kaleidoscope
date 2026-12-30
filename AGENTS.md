@@ -209,18 +209,9 @@ When a new feature is added or existing behaviour changes, update the relevant d
 
 ---
 
-## Issue Tracking (Beads)
+## Issue Tracking
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and available commands.
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-Use `bd` for task tracking. Do not use markdown TODO lists.
+Track work in GitHub Issues on `govtech-responsibleai/kaleidoscope`. The repository is public. Do not put unfixed security findings in issues.
 
 ---
 
