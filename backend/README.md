@@ -43,6 +43,7 @@ Full interactive docs at **http://localhost:8000/docs**.
 |-----|---------|
 | `JWT_SECRET_KEY` | Signs and validates tokens (never leaves server) |
 | `ADMIN_API_KEY` | Authorises user creation (sent as `X-Admin-Key` header) |
+| `SECRETS_ENCRYPTION_KEY` | Encrypts stored target and provider secrets (must differ from `JWT_SECRET_KEY`) |
 
 There are no default values. Generate them, and the database password, into `backend/.env`:
 
@@ -50,7 +51,7 @@ There are no default values. Generate them, and the database password, into `bac
 cd backend && python3 scripts/generate_secret.py >> .env
 ```
 
-At startup, `src/common/startup_checks.py` checks `JWT_SECRET_KEY`, `ADMIN_API_KEY`, the password in `DATABASE_URL` and `SEED_ADMIN_PASSWORD`. The backend refuses to start when one is missing, short, or a published example value. `DEV_MODE=true` lets it start with warnings, and creates the dev admin user (username `dev`, password `dev`) when `SEED_ADMIN_*` is not set. Use `DEV_MODE` only on your own machine.
+At startup, `src/common/startup_checks.py` checks `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY`, the password in `DATABASE_URL` and `SEED_ADMIN_PASSWORD`. The backend refuses to start when one is missing, short, or a published example value. `DEV_MODE=true` lets it start with warnings, and creates the dev admin user (username `dev`, password `dev`) when `SEED_ADMIN_*` is not set. Use `DEV_MODE` only on your own machine.
 
 **Create a user:**
 ```bash

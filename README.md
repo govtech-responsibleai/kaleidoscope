@@ -109,7 +109,7 @@ Configure your images in [`docker-compose.yml`](docker-compose.yml) and the [`ba
 cd backend && python3 scripts/generate_secret.py
 ```
 
-Put the output in `backend/.env` (Compose) or in your deployment environment. Airbase deploys read `backend/.env.default`, which the operator owns. The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the database password is missing, short, or a published example value.
+Put the output in `backend/.env` (Compose) or in your deployment environment. Airbase deploys read `backend/.env.default`, which the operator owns. The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY` or the database password is missing, short, or a published example value.
 
 Optional Google Sign-In is configured with `GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, and `ALLOWED_EMAIL_DOMAINS`. Domains are exact-match only. If you keep the demo target variables from `.env.example`, replace the sample endpoint, response path, body template, and headers before users sign in. Full reference: [Authentication](docs/docs/configuration/2_authentication.md).
 

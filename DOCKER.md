@@ -33,9 +33,9 @@ cp backend/.env.example backend/.env            # then add your LLM API key
 cd backend && python3 scripts/generate_secret.py >> .env && cd ..
 ```
 
-The script appends random values for `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `POSTGRES_PASSWORD`, `DATABASE_URL` and the first admin user (`SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD`). Log in with username `admin` and the `SEED_ADMIN_PASSWORD` value from `backend/.env`.
+The script appends random values for `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `DATABASE_URL` and the first admin user (`SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD`). Log in with username `admin` and the `SEED_ADMIN_PASSWORD` value from `backend/.env`.
 
-The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the password in `DATABASE_URL` is missing, short, or a published example value. The error in `docker compose logs backend` names the setting.
+The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY` or the password in `DATABASE_URL` is missing, short, or a published example value. The error in `docker compose logs backend` names the setting.
 
 `POSTGRES_PASSWORD` applies only when the `postgres_data` volume is first created. If you have a volume from an earlier version, do one of these:
 
@@ -83,12 +83,33 @@ Use new random secrets for each deployment. Do not set `DEV_MODE`.
 cd backend && python3 scripts/generate_secret.py
 ```
 
-Put the output in `backend/.env` for a Compose deployment, or in your deployment environment. Airbase deploys do not use Compose. They read `backend/.env.default` at deploy time. That file is not in git and the operator owns it, so put `JWT_SECRET_KEY`, `ADMIN_API_KEY` and a `DATABASE_URL` with a strong password there.
+Put the output in `backend/.env` for a Compose deployment, or in your deployment environment. Airbase deploys do not use Compose. They read `backend/.env.default` at deploy time. That file is not in git and the operator owns it, so put `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY` and a `DATABASE_URL` with a strong password there.
 
-`JWT_SECRET_KEY` also derives the key that encrypts stored target and provider secrets. If you change it, users must log in again and stored secrets must be entered again.
+`JWT_SECRET_KEY` signs login tokens. `SECRETS_ENCRYPTION_KEY` encrypts the stored target and provider secrets. They must have different values.
 
-If an earlier version created the `dev` user in your database, delete that user or change its password on the Administration page.
+## Rotate Secrets
+
+Change the secrets of a deployment when they could be known to other people, for example when the deployment used published example values. Do the steps in this order.
+
+1. Back up the database.
+2. Set `SECRETS_ENCRYPTION_KEY` to a new random value. Keep the old `JWT_SECRET_KEY` for now, and restart the backend.
+3. Encrypt the stored secrets again with the new key. Earlier versions derived the encryption key from `JWT_SECRET_KEY`, so give its old value:
+
+   ```bash
+   docker compose exec -e OLD_SECRETS_KEY_MATERIAL='<old JWT_SECRET_KEY>' backend \
+     uv run python -m src.common.secrets_rotation
+   ```
+
+   The command changes no rows when one row uses an unknown key. It is safe to run again. To change `SECRETS_ENCRYPTION_KEY` later, run the same command with the old `SECRETS_ENCRYPTION_KEY` value.
+4. Set new values for `JWT_SECRET_KEY` and `ADMIN_API_KEY`, and restart the backend. All users must log in again.
+5. Change the database password. Run `ALTER USER kaleidoscope WITH PASSWORD '<new>';` in the database, then update `DATABASE_URL` (and `POSTGRES_PASSWORD` for Compose) and restart the backend.
+6. If the old secrets were known to other people, also change the API keys of the targets and providers that are stored in Kaleidoscope, at their own services. The encryption protected those keys only while the old key was secret.
+7. If an earlier version created the `dev` user, delete it on the Administration page. Check that every admin account on that page is expected.
+
+## Run One Backend Process
+
+Run the backend as one process. The image starts one uvicorn process, so do not add `--workers` and do not run more than one backend container against the same database. The login attempt limit and the QA run limit count in memory, so each extra process would get its own counts and the limits would be higher than configured.
 
 ## Corporate Proxy CA
 
-The backend images install the proxy root CA from `backend/certs/Cloudflare_CA.crt`, so builds on the corporate network can reach HTTPS hosts. The build does not download the file. `backend/Dockerfile` has the command that updates it.
+The backend images install the proxy root CA from `backend/certs/Cloudflare_CA.crt`. The corporate proxy inspects TLS, so HTTPS connections through it present certificates that this CA signs. Both `backend/Dockerfile` and `backend/Dockerfile-airbase` need the CA at build time to download packages, and at run time to call LLM providers and targets through the proxy. The CA is trusted in the image's system store, so only install it in images that run behind that proxy. The build does not download the file. `backend/Dockerfile` has the command that updates it.

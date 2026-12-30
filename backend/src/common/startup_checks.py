@@ -96,8 +96,11 @@ def find_settings_problems(settings: Settings) -> List[str]:
     problems = [
         _check_value("JWT_SECRET_KEY", settings.jwt_secret_key, MIN_SECRET_LENGTH),
         _check_value("ADMIN_API_KEY", settings.admin_api_key, MIN_SECRET_LENGTH),
+        _check_value("SECRETS_ENCRYPTION_KEY", settings.secrets_encryption_key, MIN_SECRET_LENGTH),
         _database_password_problem(settings.database_url),
     ]
+    if settings.secrets_encryption_key and settings.secrets_encryption_key == settings.jwt_secret_key:
+        problems.append("SECRETS_ENCRYPTION_KEY must be different from JWT_SECRET_KEY.")
     if settings.seed_admin_password:
         problems.append(
             _check_value("SEED_ADMIN_PASSWORD", settings.seed_admin_password, MIN_SEED_ADMIN_PASSWORD_LENGTH)

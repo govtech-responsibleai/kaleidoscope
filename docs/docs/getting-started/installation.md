@@ -20,7 +20,7 @@ cd backend && python3 scripts/generate_secret.py >> .env && cd ..
 docker compose up -d
 ```
 
-Add at least one LLM API key, such as `GEMINI_API_KEY`, to `backend/.env`. The script adds random values for `JWT_SECRET_KEY`, `ADMIN_API_KEY`, the database password and the first admin user. The backend does not start without these secrets.
+Add at least one LLM API key, such as `GEMINI_API_KEY`, to `backend/.env`. The script adds random values for `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `SECRETS_ENCRYPTION_KEY`, the database password and the first admin user. The backend does not start without these secrets.
 
 Wait for all containers to start. You can check status with:
 
