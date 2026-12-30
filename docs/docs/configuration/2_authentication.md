@@ -98,6 +98,12 @@ curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
 
 Set `"is_admin": true` only for users who should manage other accounts.
 
+## Data ownership
+
+Each target belongs to the user who created it. All data of a target also belongs to that user. This includes snapshots, personas, questions, answers, knowledge base documents, rubrics, judges, jobs, scores and annotations.
+
+A regular user sees and changes only their own data. A request for another user's data returns `404 Not Found`, the same as for data that does not exist. Admin users can see the data of all users.
+
 ## Initial demo target for new users
 
 You can automatically create a starter HTTP target for each new user — whether they arrive through Google Sign-In or self-signup — by setting `DEMO_TARGET_ENDPOINT` and the related `DEMO_TARGET_*` variables:

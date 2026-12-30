@@ -283,6 +283,10 @@ def ensure_judges(db: Session, rubric_id: int) -> None:
     prompt_template = rubric.judge_prompt or ""
     configs = _model_pool_to_configs(models, prompt_template)
 
+    # Seeded judges belong to the target owner, so the session filter
+    # shows them only to that owner.
+    owner_id = rubric.target.user_id if rubric.target else None
+
     existing_by_model = {
         judge.model_name: judge
         for judge in db.query(Judge).filter_by(rubric_id=rubric_id, is_editable=False).all()
@@ -295,12 +299,20 @@ def ensure_judges(db: Session, rubric_id: int) -> None:
                 for key in ("name", "model_label", "is_baseline")
                 if getattr(existing, key) != config[key]
             }
+            if existing.user_id != owner_id:
+                updates["user_id"] = owner_id
             if updates:
                 JudgeRepository.update(db, int(existing.id), updates)  # type: ignore[arg-type]
         else:
             JudgeRepository.create(
                 db,
-                {**config, "target_id": rubric.target_id, "rubric_id": rubric_id, "params": {}},
+                {
+                    **config,
+                    "user_id": owner_id,
+                    "target_id": rubric.target_id,
+                    "rubric_id": rubric_id,
+                    "params": {},
+                },
             )
 
 
