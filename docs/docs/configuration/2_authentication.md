@@ -9,28 +9,28 @@ Kaleidoscope supports password login for local development and team deployments.
 
 ## First login
 
-For local development, the default secrets create an admin user on first startup:
+The backend needs `JWT_SECRET_KEY` and `ADMIN_API_KEY`. There are no default values. Generate them, with the database password and a first admin user, into `backend/.env`:
 
 ```bash
-JWT_SECRET_KEY=dev-jwt-secret
-ADMIN_API_KEY=dev-admin-key
+cd backend && python3 scripts/generate_secret.py >> .env
 ```
 
-Sign in at [http://localhost:3000](http://localhost:3000) with:
+The script adds these lines with random values:
 
 ```bash
-Username: dev
-Password: dev
-```
-
-For production, do not use the dev defaults. Set strong values for `JWT_SECRET_KEY` and `ADMIN_API_KEY`, then seed the first admin user:
-
-```bash
+JWT_SECRET_KEY=<random>
+ADMIN_API_KEY=<random>
 SEED_ADMIN_USERNAME=admin
-SEED_ADMIN_PASSWORD=change-me
+SEED_ADMIN_PASSWORD=<random>
 ```
 
-Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
+Sign in at [http://localhost:3000](http://localhost:3000) with username `admin` and the `SEED_ADMIN_PASSWORD` value.
+
+The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the database password is missing, shorter than the minimum, or a published example value. If `SEED_ADMIN_PASSWORD` is set, it must have 12 or more characters. Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
+
+### Dev mode
+
+For local development on your own machine, you can set `DEV_MODE=true`. The backend then starts with weak or missing secrets and logs a warning for each one. When the seed variables are not set, it creates the dev admin user with username `dev` and password `dev`. Never set `DEV_MODE` on a host that other people can reach. If an earlier version created the `dev` user in a shared database, delete that user or change its password.
 
 You can also create the first admin account with the admin API:
 
@@ -43,13 +43,22 @@ curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
 
 ## Google Sign-In
 
-Google Sign-In is optional. To enable it, create an OAuth 2.0 Client ID in Google Cloud Console, then set the same client ID for the backend and frontend:
+Google Sign-In is optional. To enable it, create an OAuth 2.0 Client ID in Google Cloud Console, then set the same client ID for the backend and frontend.
+
+In `backend/.env`:
 
 ```bash
 GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
-NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 ALLOWED_EMAIL_DOMAINS=gov.sg,tech.gov.sg
 ```
+
+In `frontend/.env`:
+
+```bash
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
+```
+
+Next.js puts `NEXT_PUBLIC_GOOGLE_CLIENT_ID` into the frontend bundle at build time. After you change it, rebuild the frontend with `docker compose build frontend`. Docker Compose does not read a root `.env` for these values. If an earlier setup kept `GOOGLE_CLIENT_ID`, `ALLOWED_EMAIL_DOMAINS` or `DEMO_TARGET_*` in a root `.env`, move them to `backend/.env`.
 
 `ALLOWED_EMAIL_DOMAINS` is required for Google Sign-In. It uses exact domain matching, so `gov.sg` does not include `agency.gov.sg`. Leave it empty to reject all Google sign-ins.
 
@@ -97,6 +106,12 @@ curl -X POST http://localhost:8000/api/v1/auth/admin/create-user \
 ```
 
 Set `"is_admin": true` only for users who should manage other accounts.
+
+## Data ownership
+
+Each target belongs to the user who created it. All data of a target also belongs to that user. This includes snapshots, personas, questions, answers, knowledge base documents, rubrics, judges, jobs, scores and annotations.
+
+A regular user sees and changes only their own data. A request for another user's data returns `404 Not Found`, the same as for data that does not exist. Admin users can see the data of all users.
 
 ## Initial demo target for new users
 

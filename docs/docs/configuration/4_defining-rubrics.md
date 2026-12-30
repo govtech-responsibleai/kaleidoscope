@@ -63,6 +63,18 @@ The editor lets you:
 - Rewrite the prompt to emphasize different aspects of the criteria
 - Save changes or cancel to discard them
 
+### What a Judge Prompt Can Contain
+
+The judge prompt is a Jinja2 template. Use these placeholders to insert values for each answer:
+
+- `{{ Question }}` inserts the user question.
+- `{{ Answer }}` inserts the chatbot response.
+- `{{ rubric_name }}`, `{{ rubric_criteria }}` and `{{ rubric_options }}` insert the rubric fields.
+
+You can also use simple Jinja2 statements, such as `{% if %}` and `{% for %}`, over these values. Kaleidoscope renders the prompt in a restricted environment. The prompt can read the values above. It cannot call Python code or read other data on the server. If a prompt uses an operation that the restricted environment does not allow, or has a syntax error, scoring fails for that answer and the job shows the error.
+
+When Kaleidoscope builds a basic prompt from the rubric name, criteria and options, it inserts them as plain text. Characters such as `{{` in these fields appear in the prompt as written.
+
 :::warning
 Saving a new prompt on a rubric that already has scoring data (annotations, judge outputs, or overrides) will reset all that data. Kaleidoscope shows a confirmation warning before proceeding.
 :::

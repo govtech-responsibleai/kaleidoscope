@@ -5,16 +5,20 @@ title: Environment Variables
 
 # Environment Variables
 
-Kaleidoscope is configured via a `.env` file in the project root. Copy `.env.example` to get started:
+Kaleidoscope is configured via `backend/.env`. It is the one place for secrets. Docker Compose reads it for the database and backend services. Copy `backend/.env.example` and generate the secrets to get started:
 
 ```bash
-cp .env.example .env
+cp backend/.env.example backend/.env
+cd backend && python3 scripts/generate_secret.py >> .env
 ```
+
+Airbase deploys do not use Compose. They read `backend/.env.default` at deploy time, so put the same secrets there.
 
 ## Database
 
 ```bash
-DATABASE_URL=postgresql://kaleidoscope:kaleidoscope_dev_password@db:5432/kaleidoscope
+POSTGRES_PASSWORD=<random>
+DATABASE_URL=postgresql://kaleidoscope:<same random password>@db:5432/kaleidoscope
 
 # Connection pool (defaults: 5 + 5). Optional — override only if your DB's
 # per-role connection limit requires it.
@@ -23,17 +27,20 @@ DB_MAX_OVERFLOW=5
 DB_POOL_TIMEOUT=30
 ```
 
-When running with Docker, use `db` as the host (the container name). For local development without Docker, use `localhost`.
+When running with Docker, use `db` as the host (the container name). For local development without Docker, use `localhost`. Compose publishes the database port on `127.0.0.1` only.
+
+`POSTGRES_PASSWORD` sets the Compose database password when the database volume is first created. The password in `DATABASE_URL` must match it. The backend refuses to start when that password is missing, shorter than 16 characters, or a published example value.
 
 **Connection pool ceiling.** The pool opens at most `DB_POOL_SIZE + DB_MAX_OVERFLOW` connections. This ceiling **must stay at or below your database's per-role connection limit** — the limit is shared across every app replica using the same role, plus any migration or `psql` session. If the pool tries to exceed it, Postgres rejects new connections with `FATAL: too many connections` and requests fail with a `503`. Managed tiers can be low (some are capped at **10**). If you run multiple replicas, size the pool so `replicas × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` stays under the limit with headroom. Scoring no longer holds a connection while waiting on LLM calls, so a small pool handles large evaluations fine.
 
 ## Authentication
 
 ```bash
-JWT_SECRET_KEY=dev-jwt-secret
-ADMIN_API_KEY=dev-admin-key
+JWT_SECRET_KEY=<random>
+ADMIN_API_KEY=<random>
 SEED_ADMIN_USERNAME=admin
-SEED_ADMIN_PASSWORD=change-me
+SEED_ADMIN_PASSWORD=<random>
+DEV_MODE=false
 GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 ALLOWED_EMAIL_DOMAINS=gov.sg,tech.gov.sg
@@ -42,11 +49,9 @@ SIGNUP_WHITELIST_PATH=backend/signup_whitelist.txt
 
 `JWT_SECRET_KEY` signs auth tokens and encrypts stored credentials. `ADMIN_API_KEY` protects the admin API. `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` can create the first admin user on startup. Google Sign-In is optional and requires both backend and frontend client ID variables plus `ALLOWED_EMAIL_DOMAINS`. `SIGNUP_WHITELIST_PATH` points to an editable email whitelist that enables self-signup; if the file is missing, self-registration is disabled.
 
-For production, generate strong random values:
+`JWT_SECRET_KEY` and `ADMIN_API_KEY` must have 32 or more characters, and `SEED_ADMIN_PASSWORD` must have 12 or more. The backend refuses to start when one of them is missing, too short, or a published example value. Generate new values for each deployment with `python3 scripts/generate_secret.py` in `backend/`. If you change `JWT_SECRET_KEY`, users must log in again and stored secrets must be entered again.
 
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
+`DEV_MODE=true` is for your own machine only. The backend then starts with weak or missing secrets and logs warnings. When the seed variables are not set, it creates the dev admin user (username `dev`, password `dev`).
 
 For full setup, including first login, Google Sign-In, creating users, and demo target seeding, see [Authentication](./2_authentication.md).
 
@@ -65,6 +70,14 @@ DEMO_TARGET_HEADERS={"Content-Type":"application/json","X-API-Key":"<secret-from
 ```
 
 These variables configure the optional starter target created for new users (Google Sign-In and self-signup). They only apply when `DEMO_TARGET_ENDPOINT` is set. See [Authentication](./2_authentication.md#initial-demo-target-for-new-users) for details.
+
+## Private Target Addresses
+
+```bash
+ALLOW_PRIVATE_TARGETS=false
+```
+
+By default (`ALLOW_PRIVATE_TARGETS=false`), target endpoints must use public addresses. Kaleidoscope refuses loopback, private, link-local, cloud metadata, and other reserved addresses. Set `ALLOW_PRIVATE_TARGETS=true` to allow these addresses, for example to test a chatbot on `localhost` or to evaluate a chatbot on an internal host. This setting changes only the target address check. Turn it on only when the targets that you evaluate are internal, because any user can then point a target at an internal address. See [Connect Your Target](./3_connect-your-target.md#allowed-endpoint-addresses).
 
 ## LLM Provider Keys
 

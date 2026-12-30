@@ -60,17 +60,6 @@ When adding a new feature or changing existing behaviour, update `docs/docs/` an
 
 ---
 
-## Issue Tracking (Beads)
+## Issue Tracking
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and available commands.
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+→ See [`AGENTS.md`](AGENTS.md#issue-tracking).

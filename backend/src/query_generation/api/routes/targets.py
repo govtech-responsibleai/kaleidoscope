@@ -7,15 +7,19 @@ import json
 import logging
 import zipfile
 from typing import List, Optional
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
-from src.common.database.repositories import TargetRepository, PersonaRepository, QuestionRepository, TargetRubricRepository
+from src.common.auth.ownership import require_rubric_for_target
+from src.common.database.repositories import TargetRepository, PersonaRepository, QuestionRepository, SnapshotRepository, TargetRubricRepository
 from src.common.models import TargetCreate, TargetUpdate, TargetResponse, TargetStats, PersonaResponse, QuestionResponse, QuestionListResponse, TestConnectionRequest, TestConnectionResponse, ProbeRequest, ProbeResponse, ScoringResultsFilters
 from src.common.connectors.base import TargetHttpError
 from src.common.connectors.http_auth import prepare_http_config_for_storage, persist_http_auth_secret
+from src.common.connectors.outbound import TargetUrlError, check_target_url, resolve_target_url, same_origin
 from src.common.connectors.managed_secret import prepare_managed_secret_config_for_storage
 from src.common.database.models import StatusEnum
 from src.common.auth import get_current_user_id
@@ -27,6 +31,47 @@ from src.rubric.services.system_rubrics import bootstrap_target_rubrics_and_judg
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Longest target error body (in characters) that probe returns to the caller.
+PROBE_ERROR_BODY_LIMIT = 4000
+
+SECRET_ORIGIN_MESSAGE = (
+    "The saved auth value is sent only to the saved endpoint's scheme, host, and port. "
+    "Enter the auth value again to use it with a different endpoint."
+)
+
+
+def _check_endpoint_for_storage(api_endpoint: Optional[str]) -> None:
+    """Raise a 400 error when a target endpoint URL is not allowed."""
+    if not api_endpoint:
+        return
+    try:
+        check_target_url(api_endpoint)
+    except TargetUrlError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+async def _check_endpoint_for_request(api_endpoint: str) -> None:
+    """Raise a 400 error when a target endpoint URL or its address is not allowed.
+
+    A host that does not resolve is not refused here. The connector call
+    then fails, and the route reports that error as an unsuccessful result.
+    """
+    try:
+        await resolve_target_url(api_endpoint)
+    except TargetUrlError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except httpx.ConnectError:
+        return
+
+
+def _uses_saved_http_secret(endpoint_config: Optional[dict]) -> bool:
+    """Return True when the config asks for the target's saved auth value."""
+    auth = (endpoint_config or {}).get("auth")
+    if not isinstance(auth, dict):
+        return False
+    return bool(auth.get("is_configured")) and not str(auth.get("secret_value") or "").strip()
+
 
 
 def _normalize_target_payload_for_storage(
@@ -70,13 +115,28 @@ def _authorized_target_for_secret_reuse(
     *,
     user_id: int,
     target_id: Optional[int],
+    api_endpoint: str,
+    endpoint_config: Optional[dict],
 ):
-    """Return the target only when the current user may reuse its saved auth."""
+    """Return the target only when the current user may reuse its saved auth.
+
+    The user must own the target, and the request endpoint must have the same
+    origin (scheme, host, and port) as the saved endpoint.
+
+    Raises:
+        HTTPException: 400 when the request asks for the saved auth value but
+            the endpoint origin differs from the saved one.
+    """
     if target_id is None:
         return None
 
     target = TargetRepository.get_by_id(db, target_id)
     if not target or target.user_id != user_id:
+        return None
+
+    if not same_origin(api_endpoint, target.api_endpoint):
+        if _uses_saved_http_secret(endpoint_config):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=SECRET_ORIGIN_MESSAGE)
         return None
 
     return target
@@ -108,20 +168,26 @@ async def test_connection(
     except ValueError as e:
         return TestConnectionResponse(success=False, error=str(e))
 
+    await _check_endpoint_for_request(request.api_endpoint)
+    from types import SimpleNamespace
+    authorized_target = _authorized_target_for_secret_reuse(
+        db,
+        user_id=user_id,
+        target_id=request.target_id,
+        api_endpoint=request.api_endpoint,
+        endpoint_config=request.endpoint_config,
+    )
+    target_stub = SimpleNamespace(
+        endpoint_type=request.endpoint_type,
+        api_endpoint=request.api_endpoint,
+        endpoint_config=request.endpoint_config,
+        id=authorized_target.id if authorized_target else "test",
+    )
+
     try:
-        from types import SimpleNamespace
-        authorized_target = _authorized_target_for_secret_reuse(
-            db,
-            user_id=user_id,
-            target_id=request.target_id,
-        )
-        target_stub = SimpleNamespace(
-            endpoint_type=request.endpoint_type,
-            api_endpoint=request.api_endpoint,
-            endpoint_config=request.endpoint_config,
-            id=authorized_target.id if authorized_target else "test",
-        )
         connector = get_connector(target_stub, db=db)
+        # Return the DB connection to the pool before the outbound call.
+        db.close()
         result = await connector.send_message(request.prompt)
         return TestConnectionResponse(
             success=True,
@@ -143,14 +209,18 @@ async def probe_endpoint(
     Unlike /test-connection, this route does NOT run connector-specific config
     validation — so callers can hit the endpoint before declaring an extraction
     path and inspect the actual response shape. 4xx/5xx responses are returned
-    as success=false with the response body preserved in raw_body.
+    as success=false with the response body (up to PROBE_ERROR_BODY_LIMIT
+    characters) in raw_body. Response headers are not returned.
 
     Args:
         request: Endpoint type, URL, config, and probe prompt.
         user_id: Current user's ID (injected via auth).
 
     Returns:
-        ProbeResponse with status_code, raw_body, headers, or error.
+        ProbeResponse with status_code, raw_body, or error.
+
+    Raises:
+        HTTPException: 400 if the endpoint type or URL is not allowed.
     """
     if request.endpoint_type not in get_registered_types():
         raise HTTPException(
@@ -158,11 +228,14 @@ async def probe_endpoint(
             detail=f"Unknown endpoint type '{request.endpoint_type}'. See GET /targets/connector-types.",
         )
 
+    await _check_endpoint_for_request(request.api_endpoint)
     from types import SimpleNamespace
     authorized_target = _authorized_target_for_secret_reuse(
         db,
         user_id=user_id,
         target_id=request.target_id,
+        api_endpoint=request.api_endpoint,
+        endpoint_config=request.endpoint_config,
     )
     target_stub = SimpleNamespace(
         endpoint_type=request.endpoint_type,
@@ -173,6 +246,8 @@ async def probe_endpoint(
 
     try:
         connector = get_connector(target_stub, db=db)
+        # Return the DB connection to the pool before the outbound call.
+        db.close()
         raw = await connector.probe(request.prompt)
         return ProbeResponse(
             success=True,
@@ -180,15 +255,18 @@ async def probe_endpoint(
             raw_body=raw,
         )
     except TargetHttpError as e:
-        try:
-            parsed_body = json.loads(e.body) if e.body else None
-        except (ValueError, json.JSONDecodeError):
-            parsed_body = e.body
+        body = e.body or ""
+        if len(body) > PROBE_ERROR_BODY_LIMIT:
+            parsed_body = body[:PROBE_ERROR_BODY_LIMIT] + "... (truncated)"
+        else:
+            try:
+                parsed_body = json.loads(body) if body else None
+            except (ValueError, json.JSONDecodeError):
+                parsed_body = body
         return ProbeResponse(
             success=False,
             status_code=e.status_code,
             raw_body=parsed_body,
-            headers=e.headers,
             error=f"Target endpoint returned HTTP {e.status_code}",
         )
     except Exception as e:
@@ -213,6 +291,7 @@ def create_target(
         Created target
     """
     target_data = target.model_dump()
+    _check_endpoint_for_storage(target_data.get("api_endpoint"))
     try:
         require_user_has_valid_provider(db, user_id)
     except ValueError as exc:
@@ -317,6 +396,8 @@ def update_target(
         )
 
     update_data = target_update.model_dump(exclude_unset=True)
+    if "api_endpoint" in update_data:
+        _check_endpoint_for_storage(update_data["api_endpoint"])
     if "endpoint_config" in update_data or "endpoint_type" in update_data:
         next_endpoint_type = update_data.get("endpoint_type", existing_target.endpoint_type)
         next_endpoint_config = update_data.get("endpoint_config", existing_target.endpoint_config)
@@ -335,6 +416,15 @@ def update_target(
     else:
         pending_secret_value = None
         should_keep_secret = existing_target.http_auth_secret is not None
+
+    next_api_endpoint = update_data.get("api_endpoint", existing_target.api_endpoint)
+    if (
+        should_keep_secret
+        and not pending_secret_value
+        and update_data.get("endpoint_type", existing_target.endpoint_type) == "http"
+        and not same_origin(next_api_endpoint, existing_target.api_endpoint)
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=SECRET_ORIGIN_MESSAGE)
 
     target = TargetRepository.update(db, target_id, update_data)
     if not target:
@@ -621,6 +711,11 @@ def export_snapshot(
     Raises:
         HTTPException: If snapshot not found or no answers available
     """
+    snapshot = SnapshotRepository.get_by_id(db, snapshot_id)
+    if not snapshot:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Snapshot {snapshot_id} not found")
+    require_rubric_for_target(db, rubric_id, snapshot.target_id)
+
     try:
         export_service = ExportService(db)
         filters = ScoringResultsFilters(

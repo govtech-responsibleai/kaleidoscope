@@ -47,26 +47,28 @@ class TestTestConnectionEndpoint:
         assert data["model"] == "gpt-4"
         mock_connector.send_message.assert_awaited_once_with("Hello, this is a probe message.")
 
-    def test_connection_error_returns_failure(self, auth_client, auth_headers):
-        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
-            mock_connector = AsyncMock()
-            mock_connector.send_message.side_effect = Exception("Connection refused")
-            mock_get.return_value = mock_connector
+    def test_unresolvable_host_returns_failure(self, auth_client, auth_headers, monkeypatch):
+        from src.common.connectors import outbound
 
-            resp = auth_client.post(
-                "/api/v1/targets/test-connection",
-                json={
-                    "endpoint_type": "http",
-                    "api_endpoint": "https://bad-host.example.com",
-                    "endpoint_config": {"response_content_path": "output"},
-                },
-                headers=auth_headers,
-            )
+        async def fail(host, port):
+            raise OSError("Name or service not known")
+
+        monkeypatch.setattr(outbound, "_resolve_host", fail)
+
+        resp = auth_client.post(
+            "/api/v1/targets/test-connection",
+            json={
+                "endpoint_type": "http",
+                "api_endpoint": "https://bad-host.example.com",
+                "endpoint_config": {"response_content_path": "output"},
+            },
+            headers=auth_headers,
+        )
 
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is False
-        assert "Connection refused" in data["error"]
+        assert "Could not resolve host" in data["error"]
 
     def test_validation_error_returns_failure(self, auth_client, auth_headers):
         with patch("src.query_generation.api.routes.targets.validate_connector_config") as mock_val:
@@ -154,6 +156,8 @@ class TestTestConnectionEndpoint:
         test_db.add(other_target)
         test_db.commit()
         test_db.refresh(other_target)
+        owned_target_id = owned_target.id
+        other_target_id = other_target.id
 
         observed_ids = []
 
@@ -170,9 +174,9 @@ class TestTestConnectionEndpoint:
             owned_resp = auth_client.post(
                 "/api/v1/targets/test-connection",
                 json={
-                    "target_id": owned_target.id,
+                    "target_id": owned_target_id,
                     "endpoint_type": "http",
-                    "api_endpoint": "https://api.example.com",
+                    "api_endpoint": "https://owned.example.com/v1/chat",
                     "endpoint_config": {"response_content_path": "output"},
                 },
                 headers=auth_headers,
@@ -180,9 +184,9 @@ class TestTestConnectionEndpoint:
             other_resp = auth_client.post(
                 "/api/v1/targets/test-connection",
                 json={
-                    "target_id": other_target.id,
+                    "target_id": other_target_id,
                     "endpoint_type": "http",
-                    "api_endpoint": "https://api.example.com",
+                    "api_endpoint": "https://other.example.com",
                     "endpoint_config": {"response_content_path": "output"},
                 },
                 headers=auth_headers,
@@ -190,4 +194,22 @@ class TestTestConnectionEndpoint:
 
         assert owned_resp.status_code == 200
         assert other_resp.status_code == 200
-        assert observed_ids == [owned_target.id, "test"]
+        assert observed_ids == [owned_target_id, "test"]
+
+    def test_refuses_private_endpoint_address(self, auth_client, auth_headers, mock_target_dns):
+        mock_target_dns[:] = ["192.168.1.20"]
+
+        with patch("src.query_generation.api.routes.targets.get_connector") as mock_get:
+            resp = auth_client.post(
+                "/api/v1/targets/test-connection",
+                json={
+                    "endpoint_type": "http",
+                    "api_endpoint": "https://intranet.example.com/chat",
+                    "endpoint_config": {"response_content_path": "output"},
+                },
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        assert "private" in resp.json()["detail"]
+        mock_get.assert_not_called()

@@ -18,8 +18,7 @@ Kaleidoscope is an automated LLM evaluation platform. It runs systematic evals: 
 kaleidoscope/
 ├── backend/        FastAPI + SQLAlchemy + LiteLLM (Python 3.13, uv)
 ├── frontend/       Next.js 16 + React 19 + MUI v7 (TypeScript)
-├── docker-compose.yml
-└── .env.example
+└── docker-compose.yml
 ```
 
 ### Backend
@@ -71,14 +70,16 @@ Follow these steps to get Kaleidoscope running locally. If you're an AI agent he
 
 3. **Set up environment variables**
    ```bash
-   cp .env.example .env
+   cp backend/.env.example backend/.env
+   cd backend && python3 scripts/generate_secret.py >> .env && cd ..
    ```
+   > The script adds random secrets and a first admin user. The backend does not start without them.
 
    > **Agent**: At this point, stop. Tell the user which keys they need to fill in, then ask them for the values before continuing.
    >
    > Minimum required: one LLM API key (e.g. `GEMINI_API_KEY`).
    > Optional but useful: `SERPER_API_KEY` (web search context for question generation), Langfuse keys (observability).
-   > See [`.env.example`](.env.example) for the full list.
+   > See [`backend/.env.example`](backend/.env.example) for the full list.
 
 4. **Start services**
    ```bash
@@ -87,7 +88,7 @@ Follow these steps to get Kaleidoscope running locally. If you're an AI agent he
 
    > For Docker troubleshooting, rebuild steps, and dev-mode setup, see [`DOCKER.md`](DOCKER.md).
 
-5. **Open the app** — `http://localhost:3000` — log in with `dev` / `dev`.
+5. **Open the app** at `http://localhost:3000`. Log in with username `admin` and the `SEED_ADMIN_PASSWORD` value from `backend/.env`.
 
 ---
 
@@ -154,7 +155,7 @@ For Docker setup, rebuild workflow, and debugging, see [`DOCKER.md`](DOCKER.md).
 
 ## Environment Variables
 
-See [`.env.example`](.env.example) for the full list with descriptions.
+See [`backend/.env.example`](backend/.env.example) for the full list with descriptions.
 
 ---
 
@@ -209,18 +210,9 @@ When a new feature is added or existing behaviour changes, update the relevant d
 
 ---
 
-## Issue Tracking (Beads)
+## Issue Tracking
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and available commands.
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-Use `bd` for task tracking. Do not use markdown TODO lists.
+Track work in GitHub Issues on `govtech-responsibleai/kaleidoscope`. The repository is public. Do not put unfixed security findings in issues.
 
 ---
 
