@@ -40,6 +40,10 @@ class TestAibotsConnector:
         with pytest.raises(ValueError, match="api_key is required"):
             AibotsConnector.validate_config({})
 
+    def test_validate_config_accepts_saved_api_key_status(self):
+        """Class-level validation accepts a target that has a saved key."""
+        AibotsConnector.validate_config({"managed_api_key": {"is_configured": True, "masked_value": "••••abcd"}})
+
     def test_init_requires_api_key(self):
         """Connector raises if api_key is missing."""
         with pytest.raises(ValueError, match="api_key is required"):

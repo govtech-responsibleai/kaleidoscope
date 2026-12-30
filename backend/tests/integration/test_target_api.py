@@ -5,8 +5,11 @@ Integration tests for target API endpoints.
 import pytest
 
 from src.common.database.models import Judge, TargetRubric
+from src.common.connectors import registry as connector_registry
 from src.common.connectors.http_auth import decrypt_http_auth_secret
+from src.common.connectors.registry import get_connector
 from src.common.database.repositories import TargetHttpAuthSecretRepository, TargetRepository
+from src.extensions.aibots.connector import AibotsConnector
 from src.rubric.services.premade_rubrics import get_premade_template
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("with_provider_bypass")]
@@ -244,6 +247,133 @@ class TestTargetAPI:
             assert secret is None
         finally:
             db.close()
+
+    @pytest.fixture
+    def aibots_registered(self):
+        """Register the aibots connector for the length of one test."""
+        connector_registry.register_connector("aibots", AibotsConnector)
+        yield
+        connector_registry._registry.pop("aibots", None)
+
+    @staticmethod
+    def _create_aibots_target(auth_client, auth_headers, api_key: str = "atlas-key-5678") -> dict:
+        response = auth_client.post(
+            "/api/v1/targets",
+            json={
+                "name": "AIBots Bot",
+                "api_endpoint": "https://aibots.example.com/v1/api",
+                "endpoint_type": "aibots",
+                "endpoint_config": {"api_key": api_key, "agents": ["agent-1"]},
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def test_aibots_api_key_is_stored_encrypted_and_masked(
+        self, auth_client, auth_headers, test_db_factory, aibots_registered
+    ):
+        data = self._create_aibots_target(auth_client, auth_headers)
+        target_id = data["id"]
+
+        assert "api_key" not in data["endpoint_config"]
+        assert data["endpoint_config"]["managed_api_key"]["is_configured"] is True
+        assert data["endpoint_config"]["managed_api_key"]["masked_value"].endswith("5678")
+        assert "atlas-key-5678" not in str(data)
+
+        get_response = auth_client.get(f"/api/v1/targets/{target_id}", headers=auth_headers)
+        list_response = auth_client.get("/api/v1/targets", headers=auth_headers)
+        assert "atlas-key-5678" not in get_response.text
+        assert "atlas-key-5678" not in list_response.text
+        assert get_response.json()["endpoint_config"]["managed_api_key"]["is_configured"] is True
+
+        db = test_db_factory()
+        try:
+            target = TargetRepository.get_by_id(db, target_id)
+            secret = TargetHttpAuthSecretRepository.get_by_target_id(db, target_id)
+            assert target is not None
+            assert "api_key" not in target.endpoint_config
+            assert target.endpoint_config["agents"] == ["agent-1"]
+            assert secret is not None
+            assert decrypt_http_auth_secret(secret.encrypted_secret) == "atlas-key-5678"
+
+            connector = get_connector(target, db=db)
+            assert connector.api_key == "atlas-key-5678"
+            assert "managed_api_key" not in connector.config
+        finally:
+            db.close()
+
+    def test_aibots_update_without_new_key_keeps_saved_key(
+        self, auth_client, auth_headers, test_db_factory, aibots_registered
+    ):
+        data = self._create_aibots_target(auth_client, auth_headers)
+        target_id = data["id"]
+        saved_config = data["endpoint_config"]
+
+        update_response = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={
+                "endpoint_type": "aibots",
+                "endpoint_config": {**saved_config, "agents": ["agent-2"]},
+            },
+            headers=auth_headers,
+        )
+
+        assert update_response.status_code == 200, update_response.text
+        assert update_response.json()["endpoint_config"]["managed_api_key"] == saved_config["managed_api_key"]
+
+        db = test_db_factory()
+        try:
+            target = TargetRepository.get_by_id(db, target_id)
+            assert target is not None
+            assert target.endpoint_config["agents"] == ["agent-2"]
+            connector = get_connector(target, db=db)
+            assert connector.api_key == "atlas-key-5678"
+        finally:
+            db.close()
+
+    def test_aibots_update_with_new_key_replaces_saved_key(
+        self, auth_client, auth_headers, test_db_factory, aibots_registered
+    ):
+        data = self._create_aibots_target(auth_client, auth_headers)
+        target_id = data["id"]
+
+        update_response = auth_client.put(
+            f"/api/v1/targets/{target_id}",
+            json={
+                "endpoint_type": "aibots",
+                "endpoint_config": {**data["endpoint_config"], "api_key": "atlas-key-9999"},
+            },
+            headers=auth_headers,
+        )
+
+        assert update_response.status_code == 200, update_response.text
+        assert "atlas-key-9999" not in update_response.text
+        assert update_response.json()["endpoint_config"]["managed_api_key"]["masked_value"].endswith("9999")
+
+        db = test_db_factory()
+        try:
+            secret = TargetHttpAuthSecretRepository.get_by_target_id(db, target_id)
+            assert secret is not None
+            assert decrypt_http_auth_secret(secret.encrypted_secret) == "atlas-key-9999"
+        finally:
+            db.close()
+
+    def test_aibots_create_with_saved_key_status_only_is_rejected(
+        self, auth_client, auth_headers, aibots_registered
+    ):
+        response = auth_client.post(
+            "/api/v1/targets",
+            json={
+                "name": "AIBots Bot",
+                "api_endpoint": "https://aibots.example.com/v1/api",
+                "endpoint_type": "aibots",
+                "endpoint_config": {"managed_api_key": {"is_configured": True, "masked_value": "••••1234"}},
+            },
+            headers=auth_headers,
+        )
+
+        assert response.status_code == 400
 
     def test_get_target_rubric_specs_returns_one_baseline_per_rubric(
         self,

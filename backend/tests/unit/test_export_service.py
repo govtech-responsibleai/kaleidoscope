@@ -2,13 +2,14 @@
 Unit tests for ExportService.
 """
 
+import csv
 import json
 import zipfile
 import io
 import pytest
 
 from src.common.database.repositories.target_rubric_repo import TargetRubricRepository
-from src.common.services.export_service import ExportService, ExportFormat
+from src.common.services.export_service import ExportService, ExportFormat, _csv_safe_cell
 
 
 def _accuracy_rubric_id(test_db, target_id: int) -> int:
@@ -216,3 +217,34 @@ class TestExportService:
 
         with pytest.raises(ValueError, match="Target 9999 not found"):
             service.export_all(9999, ExportFormat.CSV)
+
+
+@pytest.mark.unit
+class TestCsvSafeCell:
+    """CSV cells open as plain text in spreadsheet programs."""
+
+    @pytest.mark.parametrize("value", ["=1+1", "+1", "-1", "@SUM(A1)", "\tcmd", "\rcmd"])
+    def test_formula_start_characters_get_a_quote_prefix(self, value):
+        assert _csv_safe_cell(value) == f"'{value}"
+
+    @pytest.mark.parametrize("value", ["What is AI?", "", "1 = 1", "a-b", 42, None, 1.5])
+    def test_other_cells_are_unchanged(self, value):
+        assert _csv_safe_cell(value) == value
+
+    def test_questions_csv_and_zip_quote_formula_cells(self, test_db, sample_target, sample_questions):
+        sample_questions[0].text = "=HYPERLINK(\"https://example.com\")"
+        test_db.commit()
+        service = ExportService(test_db)
+
+        csv_text = service.export_questions(sample_target.id, ExportFormat.CSV)
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        texts = {row["text"] for row in rows}
+        assert "'=HYPERLINK(\"https://example.com\")" in texts
+        assert "How do I implement a new policy?" in texts
+
+        json_rows = service.export_questions(sample_target.id, ExportFormat.JSON)
+        assert "=HYPERLINK(\"https://example.com\")" in {row["text"] for row in json_rows}
+
+        with zipfile.ZipFile(io.BytesIO(service.export_all(sample_target.id, ExportFormat.CSV))) as zf:
+            zipped = zf.read("questions.csv").decode()
+        assert zipped == csv_text

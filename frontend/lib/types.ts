@@ -32,6 +32,13 @@ export interface ManagedHttpAuthConfig {
   clear_secret?: boolean;
 }
 
+// Status of a connector secret that the backend stores encrypted.
+// The backend never returns the secret itself.
+export interface ManagedSecretStatus {
+  is_configured?: boolean;
+  masked_value?: string;
+}
+
 // Job progress tracking for multiple jobs
 export interface JobProgress {
   completed: number;
@@ -43,7 +50,9 @@ export interface JobProgress {
 
 // Target types -- endpoint_type is a dynamic string from the backend registry
 export interface EndpointConfig {
+  // Write only: send a new key here. Responses carry managed_api_key instead.
   api_key?: string;
+  managed_api_key?: ManagedSecretStatus;
   response_content_path?: string;
   retrieved_context_path?: string;
   headers?: Record<string, string>;

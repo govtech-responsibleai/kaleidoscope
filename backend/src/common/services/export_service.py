@@ -9,7 +9,7 @@ import logging
 import zipfile
 from collections import defaultdict
 from enum import Enum
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,39 @@ class ExportFormat(str, Enum):
     """Supported export formats."""
     CSV = "csv"
     JSON = "json"
+
+
+_SPREADSHEET_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe_cell(value: Any) -> Any:
+    """Make a CSV cell open as plain text in spreadsheet programs.
+
+    Spreadsheet programs read a cell that starts with "=", "+", "-", "@",
+    tab or carriage return as a formula. This adds a single quote before
+    such a string so that the cell shows as text. Other values are returned
+    unchanged.
+
+    Args:
+        value: The cell value.
+
+    Returns:
+        The value, with a leading single quote if it is a string that
+        starts with one of the formula characters.
+    """
+    if isinstance(value, str) and value.startswith(_SPREADSHEET_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
+def _write_csv_row(writer: Any, row: List[Any]) -> None:
+    """Write one CSV row with every cell passed through _csv_safe_cell.
+
+    Args:
+        writer: A csv.writer object.
+        row: The cell values of the row.
+    """
+    writer.writerow([_csv_safe_cell(cell) for cell in row])
 
 
 def _format_label(label: bool | str | None) -> str:
@@ -99,10 +132,10 @@ class ExportService:
         # CSV format
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["id", "title", "info", "style", "use_case", "status", "source", "created_at"])
+        _write_csv_row(writer, ["id", "title", "info", "style", "use_case", "status", "source", "created_at"])
 
         for row in export_data:
-            writer.writerow([
+            _write_csv_row(writer, [
                 row["id"], row["title"], row["info"], row["style"],
                 row["use_case"], row["status"], row["source"], row["created_at"],
             ])
@@ -161,13 +194,13 @@ class ExportService:
         # CSV format
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow([
+        _write_csv_row(writer, [
             "id", "persona_id", "persona_title", "text", "type",
             "scope", "status", "source", "orig_id", "created_at"
         ])
 
         for row in export_data:
-            writer.writerow([
+            _write_csv_row(writer, [
                 row["id"], row["persona_id"], row["persona_title"], row["text"],
                 row["type"], row["scope"], row["status"], row["source"],
                 row["orig_id"], row["created_at"],
@@ -256,14 +289,14 @@ class ExportService:
         else:
             output = io.StringIO()
             writer = csv.writer(output)
-            writer.writerow([
+            _write_csv_row(writer, [
                 "Question_ID", "Question", "Answer_ID", "Answer",
                 "Human_Label", "Human_Notes", "Aggregated_Score", "Judge_Metadata"
             ])
 
             for row in results:
                 agg = row["aggregated_score"]
-                writer.writerow([
+                _write_csv_row(writer, [
                     row["question_id"],
                     row["question_text"] or "",
                     row["answer_id"],
