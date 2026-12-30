@@ -276,3 +276,28 @@ class TestQuestionUploadAPI:
         )
 
         assert response.status_code == 404
+
+    def test_upload_over_size_limit_returns_413(self, test_client, sample_target):
+        """A file over the upload size limit is rejected with 413."""
+        from src.common.limits import MAX_UPLOAD_BYTES
+
+        content = b"question\n" + b"a" * MAX_UPLOAD_BYTES
+        response = test_client.post(
+            f"/api/v1/questions/upload?target_id={sample_target.id}",
+            files={"file": ("q.csv", io.BytesIO(content), "text/csv")},
+        )
+
+        assert response.status_code == 413
+
+    def test_upload_over_row_limit_returns_400(self, test_client, sample_target):
+        """A file with more rows than the limit is rejected with 400."""
+        from src.common.limits import MAX_UPLOAD_QUESTION_ROWS
+
+        rows = "\n".join(f"Question {i}" for i in range(MAX_UPLOAD_QUESTION_ROWS + 1))
+        response = test_client.post(
+            f"/api/v1/questions/upload?target_id={sample_target.id}",
+            files={"file": ("q.csv", io.BytesIO(f"question\n{rows}\n".encode()), "text/csv")},
+        )
+
+        assert response.status_code == 400
+        assert "too many rows" in response.json()["detail"]

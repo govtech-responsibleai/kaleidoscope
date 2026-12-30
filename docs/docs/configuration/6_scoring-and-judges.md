@@ -49,6 +49,8 @@ Judge reasoning is always written in English, regardless of the language the inp
 
 Questions are batched and queued: they run through the pipeline with bounded concurrency rather than all at once. A failed question shows its own error and does not block the others — the evaluate button then offers to re-run just the failed ones.
 
+One scoring run can include up to 5,000 questions. Each user can have up to 3 scoring runs in progress at the same time, and the backend runs up to 10 in total. When a limit is full, the start request is rejected and the page shows a message. Wait for a run to finish, then start the next one.
+
 ### Failures on large runs
 
 On large runs (e.g. 30+ questions) some questions may fail with a provider error such as `ServiceUnavailableError` / HTTP 502 / 503 (`"This model is currently experiencing high demand"` / `UNAVAILABLE`). This is a **transient overload** of the underlying model — either your target application's model (surfaced as a `502` from the target) or a judge model — not a hard quota limit.

@@ -7,6 +7,16 @@ from typing import Tuple
 from pypdf import PdfReader
 from docx import Document as DocxDocument
 
+from src.common.limits import MAX_EXTRACTED_TEXT_CHARS, MAX_PDF_PAGES
+from src.common.services.upload_guard import check_archive_limits, is_pdf, is_zip
+
+
+def _text_too_long() -> ValueError:
+    """Build the error for extracted text over the length limit."""
+    return ValueError(
+        f"Document text is too long. The maximum is {MAX_EXTRACTED_TEXT_CHARS:,} characters."
+    )
+
 
 class DocumentProcessor:
     """Service for processing and extracting text from documents."""
@@ -21,16 +31,31 @@ class DocumentProcessor:
 
         Returns:
             Tuple of (processed_text, page_count)
+
+        Raises:
+            ValueError: If the file is not a PDF, or its page count or text
+                length is over a limit
         """
+        if not is_pdf(file_content):
+            raise ValueError("File content is not a valid PDF.")
+
         pdf_file = io.BytesIO(file_content)
         reader = PdfReader(pdf_file)
 
         text_parts = []
         page_count = len(reader.pages)
+        if page_count > MAX_PDF_PAGES:
+            raise ValueError(
+                f"PDF has too many pages ({page_count}). The maximum is {MAX_PDF_PAGES}."
+            )
 
+        total_chars = 0
         for page_num, page in enumerate(reader.pages, 1):
             text = page.extract_text()
             if text.strip():
+                total_chars += len(text)
+                if total_chars > MAX_EXTRACTED_TEXT_CHARS:
+                    raise _text_too_long()
                 text_parts.append(f"--- Page {page_num} ---\n{text.strip()}")
 
         processed_text = "\n\n".join(text_parts)
@@ -47,13 +72,25 @@ class DocumentProcessor:
         Returns:
             Tuple of (processed_text, page_count)
             Note: Page count for DOCX is estimated based on paragraphs
+
+        Raises:
+            ValueError: If the file is not a DOCX archive, the archive is over a
+                limit, or the text length is over a limit
         """
+        if not is_zip(file_content):
+            raise ValueError("File content is not a valid DOCX document.")
+        check_archive_limits(file_content)
+
         docx_file = io.BytesIO(file_content)
         doc = DocxDocument(docx_file)
 
         paragraphs = []
+        total_chars = 0
         for para in doc.paragraphs:
             if para.text.strip():
+                total_chars += len(para.text)
+                if total_chars > MAX_EXTRACTED_TEXT_CHARS:
+                    raise _text_too_long()
                 paragraphs.append(para.text.strip())
 
         processed_text = "\n\n".join(paragraphs)
@@ -85,6 +122,8 @@ class DocumentProcessor:
         text = text.replace('\r\n', '\n').replace('\r', '\n')
         lines = [line.rstrip() for line in text.split('\n')]
         processed_text = '\n'.join(lines).strip()
+        if len(processed_text) > MAX_EXTRACTED_TEXT_CHARS:
+            raise _text_too_long()
 
         return processed_text, None
 
@@ -102,7 +141,8 @@ class DocumentProcessor:
             Tuple of (processed_text, page_count)
 
         Raises:
-            ValueError: If file type is not supported
+            ValueError: If file type is not supported, the content does not
+                match the declared type, or a limit is passed
         """
         # Normalize content type
         content_type_lower = content_type.lower()

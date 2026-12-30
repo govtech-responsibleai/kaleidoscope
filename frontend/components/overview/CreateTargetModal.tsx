@@ -212,7 +212,7 @@ export default function CreateTargetModal({
             setUploadProgress(((i + 1) / totalFiles) * 100);
           } catch (uploadError) {
             console.error(`Failed to upload ${selectedFiles[i].name}:`, uploadError);
-            setError(`Failed to upload ${selectedFiles[i].name}. Other files uploaded successfully.`);
+            setError(`Failed to upload ${selectedFiles[i].name}: ${getApiErrorMessage(uploadError, "Unknown error.")} Other files uploaded successfully.`);
           }
         }
       }

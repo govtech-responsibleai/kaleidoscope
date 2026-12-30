@@ -22,7 +22,7 @@ Personas are realistic user archetypes representing the different types of peopl
 There are three ways to create personas:
 
 - **Generate with AI** - Kaleidoscope uses your target's purpose, target users, and knowledge base to generate relevant personas with an LLM. Choose how many to create.
-- **Random Personas** - Sample from the [Nemotron Personas dataset](https://huggingface.co/collections/nvidia/nemotron-personas), a large collection of realistic user profiles. Useful for quickly bootstrapping diverse persona sets.
+- **Random Personas** - Sample from the [Nemotron Personas dataset](https://huggingface.co/collections/nvidia/nemotron-personas), a large collection of realistic user profiles. Useful for quickly bootstrapping diverse persona sets. You can sample up to 100 personas in one request.
 - **Add Manually** - Define personas yourself when you have specific user archetypes in mind.
 
 <div style={{maxWidth: '80%', margin: '0 auto'}}>
@@ -103,6 +103,16 @@ Make sure your target accepts inputs in the languages you select — Kaleidoscop
 ### Uploading Inputs
 
 If you already have test inputs, you can upload them directly (CSV, JSON, or Excel) instead of generating. Uploaded inputs are marked with source "uploaded" and can optionally be assigned to existing personas by title. The language setting only applies to generated inputs — uploaded inputs are stored without language metadata.
+
+Uploads have these limits:
+
+| Limit | Value |
+| --- | --- |
+| File size | 25 MB |
+| Inputs per upload | 5,000 |
+| Length of one input | 10,000 characters |
+
+Excel uploads must be `.xlsx` files. If a file is over a limit, the upload is rejected and the error message says which limit applies. To upload more inputs, split them into more than one file.
 
 ### Reviewing Inputs
 

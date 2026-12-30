@@ -4,7 +4,8 @@ API routes for Question management.
 
 import logging
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
@@ -21,6 +22,7 @@ from src.common.models import (
     SimilarQuestion,
     QuerySimilarQuestions
 )
+from src.common.services.upload_guard import check_content_length, read_upload_limited
 from src.query_generation.services import find_similar_questions_batch, QuestionFileParser
 
 logger = logging.getLogger(__name__)
@@ -311,6 +313,7 @@ def find_similar_questions_endpoint(
 @router.post("/upload", status_code=status.HTTP_200_OK)
 async def upload_questions(
     target_id: int,
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
@@ -324,10 +327,12 @@ async def upload_questions(
     - type (mapped to 'type': typical or edge)
     - scope (mapped to 'scope': in_kb or out_kb)
 
-    All other fields are discarded.
+    All other fields are discarded. Files over 25 MB are rejected, and limits
+    apply to the row count and the question length.
 
     Args:
         target_id: Target ID to associate questions with
+        request: Incoming request, used to check Content-Length
         file: File to upload (CSV, JSON, or Excel)
         db: Database session
 
@@ -335,8 +340,11 @@ async def upload_questions(
         Success message with count of questions created
 
     Raises:
-        HTTPException: If target not found, file format not supported, or saving fails
+        HTTPException: If target not found, file too large (413), file format
+            not supported or a limit is passed (400), or saving fails
     """
+    check_content_length(request)
+
     # Verify target exists
     target = TargetRepository.get_by_id(db, target_id)
     if not target:
@@ -347,7 +355,9 @@ async def upload_questions(
 
     # Read file content
     try:
-        file_content = await file.read()
+        file_content = await read_upload_limited(file)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to read file: {e}", exc_info=True)
         raise HTTPException(
@@ -357,7 +367,8 @@ async def upload_questions(
 
     # Parse file
     try:
-        parsed_questions = QuestionFileParser.parse_file(
+        parsed_questions = await run_in_threadpool(
+            QuestionFileParser.parse_file,
             file_content=file_content,
             content_type=file.content_type or "application/octet-stream",
             filename=file.filename or "unknown"

@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from src.common.database.models import StatusEnum, QuestionTypeEnum, QuestionScopeEnum, QuestionSourceEnum
 from src.common.database.repositories.persona_repo import PersonaRepository
+from src.common.limits import MAX_QUESTION_TEXT_CHARS, MAX_UPLOAD_QUESTION_ROWS
+from src.common.services.upload_guard import check_archive_limits, is_zip
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,22 @@ class QuestionFileParser:
         "type": "type",
         "scope": "scope",
     }
+
+    @staticmethod
+    def _check_row_count(row_count: int) -> None:
+        """
+        Reject a file with more rows than the upload limit.
+
+        Args:
+            row_count: Number of data rows read so far
+
+        Raises:
+            ValueError: If the row count is over the limit
+        """
+        if row_count > MAX_UPLOAD_QUESTION_ROWS:
+            raise ValueError(
+                f"File has too many rows. The maximum is {MAX_UPLOAD_QUESTION_ROWS:,} questions per upload."
+            )
 
     @staticmethod
     def parse_file(
@@ -88,6 +106,7 @@ class QuestionFileParser:
 
             questions = []
             for row_num, row in enumerate(reader, start=2):  # start=2 because row 1 is header
+                QuestionFileParser._check_row_count(row_num - 1)
                 # Debug: log the actual columns in the first row
                 if row_num == 2:
                     logger.info(f"CSV columns detected: {list(row.keys())}")
@@ -128,6 +147,10 @@ class QuestionFileParser:
                     "an object with a 'questions' array"
                 )
 
+            if not isinstance(questions_data, list):
+                raise ValueError("The 'questions' value must be an array")
+            QuestionFileParser._check_row_count(len(questions_data))
+
             questions = []
             for idx, item in enumerate(questions_data):
                 if not isinstance(item, dict):
@@ -158,11 +181,15 @@ class QuestionFileParser:
         try:
             import pandas as pd
 
-            # Read Excel file from bytes
+            if not is_zip(file_content):
+                raise ValueError("Only .xlsx Excel files are supported.")
+            check_archive_limits(file_content)
+
+            # Read Excel file from bytes. Read one row past the limit so that
+            # an oversized sheet is detected.
             excel_file = BytesIO(file_content)
-            # Use openpyxl for .xlsx and xlrd for .xls (if available)
-            # pandas will auto-detect the format
-            df = pd.read_excel(excel_file, engine=None)
+            df = pd.read_excel(excel_file, engine="openpyxl", nrows=MAX_UPLOAD_QUESTION_ROWS + 1)
+            QuestionFileParser._check_row_count(len(df))
 
             # Convert DataFrame to list of dicts
             questions = []
@@ -199,6 +226,9 @@ class QuestionFileParser:
 
         Returns:
             Mapped dictionary or None if required fields are missing
+
+        Raises:
+            ValueError: If the question text is over the length limit
         """
         mapped = {}
 
@@ -221,6 +251,11 @@ class QuestionFileParser:
         # Check if required field 'text' (from 'question') is present
         if "text" not in mapped:
             return None
+
+        if len(mapped["text"]) > MAX_QUESTION_TEXT_CHARS:
+            raise ValueError(
+                f"A question is too long. The maximum is {MAX_QUESTION_TEXT_CHARS:,} characters."
+            )
 
         return mapped
 

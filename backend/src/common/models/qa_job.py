@@ -7,6 +7,8 @@ from enum import Enum
 from typing import Optional
 from pydantic import BaseModel, Field
 
+from src.common.limits import MAX_QA_QUESTION_IDS
+
 
 class JobStatus(str, Enum):
     """Status of a QA job."""
@@ -78,8 +80,16 @@ class QAJobStart(BaseModel):
     """Request model for starting QA jobs in batch."""
     snapshot_id: int = Field(..., description="Snapshot ID")
     judge_id: int = Field(..., description="Judge ID to use for scoring")
-    question_ids: list[int] = Field(..., description="List of question IDs to process")
-    job_ids: Optional[list[int]] = Field(None, description="List of QA job IDs to resume")
+    question_ids: list[int] = Field(
+        ...,
+        description="List of question IDs to process",
+        max_length=MAX_QA_QUESTION_IDS,
+    )
+    job_ids: Optional[list[int]] = Field(
+        None,
+        description="List of QA job IDs to resume",
+        max_length=MAX_QA_QUESTION_IDS,
+    )
 
 
 class QAJobPauseRequest(BaseModel):
@@ -97,12 +107,20 @@ class RubricSpec(BaseModel):
 class UnifiedQAJobStart(BaseModel):
     """Request model for starting unified rubric-scoped QA jobs."""
     snapshot_id: int = Field(..., description="Snapshot ID")
-    question_ids: list[int] = Field(..., description="List of question IDs to process")
+    question_ids: list[int] = Field(
+        ...,
+        description="List of question IDs to process",
+        max_length=MAX_QA_QUESTION_IDS,
+    )
     rubric_specs: Optional[list[RubricSpec]] = Field(
         None,
         description="Optional explicit rubric specs. If omitted, backend resolves the target baseline spec set.",
     )
-    job_ids: Optional[list[int]] = Field(None, description="List of QA job IDs to resume")
+    job_ids: Optional[list[int]] = Field(
+        None,
+        description="List of QA job IDs to resume",
+        max_length=MAX_QA_QUESTION_IDS,
+    )
 
 
 class QAJobResponse(BaseModel):
