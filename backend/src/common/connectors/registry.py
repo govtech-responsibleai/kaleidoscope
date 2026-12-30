@@ -12,7 +12,6 @@ from typing import Dict, List, Optional, Type
 
 from src.common.connectors.base import TargetConnector
 from src.common.connectors.http_auth import resolve_http_auth_config
-from src.common.connectors.managed_secret import resolve_managed_secret_config
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ def register_connector(name: str, cls: Type[TargetConnector]) -> None:
     Called by built-in modules (on import) and by extensions (at startup).
 
     Args:
-        name: The endpoint_type string (e.g. "http", "aibots").
+        name: The endpoint_type string (e.g. "http").
         cls: A TargetConnector subclass.
     """
     _registry[name] = cls
@@ -69,28 +68,8 @@ def get_connector(target, db=None) -> TargetConnector:
             target_id=getattr(target, "id", None),
             db=db,
         )
-    elif cls.managed_secret_field:
-        config = resolve_managed_secret_config(
-            config,
-            cls.managed_secret_field,
-            target_id=getattr(target, "id", None),
-            db=db,
-        )
 
     return cls(endpoint_url, config)
-
-
-def get_managed_secret_field(endpoint_type: Optional[str]) -> Optional[str]:
-    """Return the managed secret field of a connector type, if it has one.
-
-    Args:
-        endpoint_type: The endpoint type string.
-
-    Returns:
-        The field name, such as "api_key", or None.
-    """
-    cls = _registry.get(endpoint_type or "")
-    return cls.managed_secret_field if cls else None
 
 
 def get_registered_types() -> List[str]:

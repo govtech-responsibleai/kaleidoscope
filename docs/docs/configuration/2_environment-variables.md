@@ -113,12 +113,12 @@ Which knob to reach for depends on where the failure occurs (the error message n
 ## Extensions
 
 ```bash
-KALEIDOSCOPE_EXTENSIONS=aibots
+KALEIDOSCOPE_EXTENSIONS=custom
 ```
 
 Comma-separated list of connector extensions to load at startup. Each extension registers an additional connector type that appears as an option when configuring a target's endpoint. Leave empty if you only need the built-in HTTP connector.
 
-Extensions live in [`backend/src/extensions/`](https://github.com/govtech-responsibleai/kaleidoscope/tree/main/backend/src/extensions). Each extension is a Python module with a `register()` function that adds its connector to the registry. See the built-in [`aibots`](https://github.com/govtech-responsibleai/kaleidoscope/tree/main/backend/src/extensions/aibots) extension for a reference implementation of a custom connector.
+Each extension is a Python module with a `register()` function that adds its connector to the registry. The README in [`backend/src/extensions/`](https://github.com/govtech-responsibleai/kaleidoscope/tree/main/backend/src/extensions) shows how to write a custom connector.
 
 ## Langfuse (Observability)
 

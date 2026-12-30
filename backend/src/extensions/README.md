@@ -6,7 +6,7 @@ Extensions add optional connector types to Kaleidoscope. The core library ships 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `KALEIDOSCOPE_EXTENSIONS` | `""` | Comma-separated list of extensions to load at startup (e.g. `aibots,custom`) |
+| `KALEIDOSCOPE_EXTENSIONS` | `""` | Comma-separated list of extensions to load at startup (e.g. `custom`) |
 
 Extensions are loaded during app startup (`src/main.py` lifespan). Each extension's `register()` function is called, which registers its connector with the registry and extends the `EndpointType` enum so the API accepts the new type.
 
@@ -95,8 +95,6 @@ class MyConnector(TargetConnector):
         )
 ```
 
-If one config key holds a secret, set `managed_secret_field = "<key>"` on the class. The backend then removes that key from `endpoint_config` before it saves the target and stores it encrypted. Responses show only `managed_<key>` with `is_configured` and a masked value. The registry puts the decrypted value back into `self.config` when it builds the connector. In `validate_config`, use `cls.has_managed_secret(config)` to check that a new or saved secret exists. See the `aibots` connector for an example.
-
 ### 3. Register the connector
 
 `src/extensions/<name>/__init__.py`:
@@ -121,7 +119,3 @@ On startup, the registry will:
 - Add the connector class so `get_connector()` can instantiate it
 - Extend the `EndpointType` enum so the API accepts the new type in target create/update requests
 - Call `validate_config()` when users create or update targets with this endpoint type
-
-## Available Extensions
-
-- **aibots** — GovTech AIBots platform (government use). See [`aibots/README.md`](aibots/README.md).

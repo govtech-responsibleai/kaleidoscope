@@ -17,7 +17,7 @@ class TargetBase(BaseModel):
     purpose: Optional[str] = Field(None, description="Purpose of the target application")
     target_users: Optional[str] = Field(None, description="Expected target users")
     api_endpoint: Optional[str] = Field(None, description="API endpoint to call for generating responses")
-    endpoint_type: Optional[str] = Field(None, description="Endpoint type: 'http', 'aibots', etc. See GET /targets/connector-types for the full list.")
+    endpoint_type: Optional[str] = Field(None, description="Endpoint type, such as 'http'. See GET /targets/connector-types for the full list.")
     endpoint_config: Optional[Dict[str, Any]] = Field(None, description="Type-specific endpoint config")
 
     @model_validator(mode='after')

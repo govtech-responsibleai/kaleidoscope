@@ -136,16 +136,9 @@ The value must be a valid `nvidia/Nemotron-Personas-*` HuggingFace path. For add
 
 For Whole-of-Government (WOG) deployments there are two optional add-ons — both independent, pick what you need:
 
-**1. WOG providers** — enable [AIBots](https://aibots.gov.sg) and other WOG-internal connectors:
-```bash
-# .env
-KALEIDOSCOPE_EXTENSIONS=aibots
-```
-You then select "aibots" during Target Application set-up. Full connector reference: [`backend/src/extensions/aibots/README.md`](backend/src/extensions/aibots/README.md)
+**1. Singapore personas** — keep `NEMOTRON_PERSONAS_DATASET` at its default (`nvidia/Nemotron-Personas-Singapore`). Recommended if you need general-purpose personas for a Singapore-context evaluation.
 
-**2. Singapore personas** — keep `NEMOTRON_PERSONAS_DATASET` at its default (`nvidia/Nemotron-Personas-Singapore`). Recommended if you need general-purpose personas for a Singapore-context evaluation.
-
-**3. Singapore-contextualised generation prompts** — the built-in LLM prompt templates (`backend/src/common/prompts/templates/`) are written for Singapore government and public-facing digital services (references to CPF, HDB, NS, `.gov.sg`, etc.). They work out of the box for WOG use cases.
+**2. Singapore-contextualised generation prompts** — the built-in LLM prompt templates (`backend/src/common/prompts/templates/`) are written for Singapore government and public-facing digital services (references to CPF, HDB, NS, `.gov.sg`, etc.). They work out of the box for WOG use cases.
 
 To adapt for a different domain, edit the Markdown files in that directory. You can also customise the evaluation/judge prompts (`accuracy_judge.md`, `checkworthy.md`, `*_rubric_judge.md`) to fit your use case.
 

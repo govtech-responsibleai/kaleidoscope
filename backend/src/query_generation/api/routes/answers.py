@@ -28,7 +28,7 @@ def generate_answer(
     request: AnswerCreate,
     db: Session = Depends(get_db)
 ):
-    """Generate an answer for a question using AIBots API."""
+    """Generate an answer for a question using the target connector."""
     try:
         answer = generate_answer_for_question(db, request.question_id)
         return answer

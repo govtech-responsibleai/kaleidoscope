@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
-    # Load connector extensions (e.g. KALEIDOSCOPE_EXTENSIONS=aibots)
+    # Load connector extensions (e.g. KALEIDOSCOPE_EXTENSIONS=custom)
     from src.extensions import load_extensions
     load_extensions()
     logger.info("✓ Extensions loaded")
