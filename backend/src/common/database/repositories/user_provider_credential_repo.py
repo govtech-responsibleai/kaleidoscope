@@ -37,6 +37,11 @@ class UserProviderCredentialRepository:
         )
 
     @staticmethod
+    def list_all(db: Session) -> list[UserProviderCredential]:
+        """Return every stored row, for maintenance tasks such as key rotation."""
+        return db.query(UserProviderCredential).order_by(UserProviderCredential.id.asc()).all()
+
+    @staticmethod
     def upsert(
         db: Session,
         user_id: int,

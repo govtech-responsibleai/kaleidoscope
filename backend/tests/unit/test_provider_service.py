@@ -58,7 +58,7 @@ class TestProviderService:
             store_provider_credentials(test_db, test_user.id, "openai", {})
 
     def test_build_provider_setup_response_falls_back_to_env_on_decrypt_failure(self, test_db, test_user, provider_settings):
-        with provider_settings(jwt_secret_key="original-key", gemini_api_key=""):
+        with provider_settings(credentials_encryption_key="original-key", gemini_api_key=""):
             store_provider_credentials(
                 test_db,
                 test_user.id,
@@ -67,7 +67,7 @@ class TestProviderService:
             )
             test_db.commit()
 
-        with provider_settings(jwt_secret_key="rotated-key", gemini_api_key="shared-gemini-key"):
+        with provider_settings(credentials_encryption_key="rotated-key", gemini_api_key="shared-gemini-key"):
             response = build_provider_setup_response(test_db, test_user.id)
 
         gemini = next(provider for provider in response.providers if provider.key == "gemini")

@@ -9,7 +9,7 @@ Kaleidoscope supports password login for local development and team deployments.
 
 ## First login
 
-The backend needs `JWT_SECRET_KEY` and `ADMIN_API_KEY`. There are no default values. Generate them, with the database password and a first admin user, into `backend/.env`:
+The backend needs `JWT_SECRET_KEY`, `ADMIN_API_KEY` and `CREDENTIALS_ENCRYPTION_KEY`. There are no default values. Generate them, with the database password and a first admin user, into `backend/.env`:
 
 ```bash
 cd backend && python3 scripts/generate_secret.py >> .env
@@ -20,13 +20,14 @@ The script adds these lines with random values:
 ```bash
 JWT_SECRET_KEY=<random>
 ADMIN_API_KEY=<random>
+CREDENTIALS_ENCRYPTION_KEY=<random>
 SEED_ADMIN_USERNAME=admin
 SEED_ADMIN_PASSWORD=<random>
 ```
 
 Sign in at [http://localhost:3000](http://localhost:3000) with username `admin` and the `SEED_ADMIN_PASSWORD` value.
 
-The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY` or the database password is missing, shorter than the minimum, or a published example value. If `SEED_ADMIN_PASSWORD` is set, it must have 12 or more characters. Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
+The backend refuses to start when `JWT_SECRET_KEY`, `ADMIN_API_KEY`, `CREDENTIALS_ENCRYPTION_KEY` or the database password is missing, shorter than the minimum, or a published example value. If `SEED_ADMIN_PASSWORD` is set, it must have 12 or more characters. Both seed variables must be set. The seed is idempotent: if the username already exists, Kaleidoscope does not recreate it or change its password.
 
 ### Dev mode
 

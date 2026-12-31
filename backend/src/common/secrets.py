@@ -5,16 +5,28 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import Any
+from typing import Any, Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
 from src.common.config import get_settings
 
 
-def _fernet() -> Fernet:
-    digest = hashlib.sha256(get_settings().jwt_secret_key.encode("utf-8")).digest()
+def fernet_from_key_material(key_material: str) -> Fernet:
+    """Build a Fernet cipher from a secret string of any length.
+
+    Args:
+        key_material: The secret string. Its SHA-256 digest becomes the Fernet key.
+
+    Returns:
+        The Fernet cipher for that key.
+    """
+    digest = hashlib.sha256(key_material.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def _fernet() -> Fernet:
+    return fernet_from_key_material(get_settings().credentials_encryption_key)
 
 
 def encrypt_secret(secret: str) -> str:
@@ -28,6 +40,31 @@ def decrypt_secret(token: str) -> str:
         return _fernet().decrypt(token.encode("utf-8")).decode("utf-8")
     except InvalidToken as exc:  # pragma: no cover - corruption/rotation edge case
         raise ValueError("Stored secret could not be decrypted.") from exc
+
+
+def reencrypt_secret(token: str, old_cipher: Fernet) -> Optional[str]:
+    """Encrypt a stored token again with the current key.
+
+    Args:
+        token: A stored token.
+        old_cipher: The cipher of the key that the token may still use.
+
+    Returns:
+        The new token, or None when the token already uses the current key.
+
+    Raises:
+        ValueError: If neither the current key nor the old key can decrypt the token.
+    """
+    try:
+        _fernet().decrypt(token.encode("utf-8"))
+        return None
+    except InvalidToken:
+        pass
+    try:
+        plain = old_cipher.decrypt(token.encode("utf-8"))
+    except InvalidToken as exc:
+        raise ValueError("Stored secret could not be decrypted with the current or the old key.") from exc
+    return _fernet().encrypt(plain).decode("utf-8")
 
 
 def encrypt_json_secret(value: dict[str, Any]) -> str:

@@ -15,6 +15,11 @@ class TargetHttpAuthSecretRepository:
         return db.query(TargetHttpAuthSecret).filter(TargetHttpAuthSecret.target_id == target_id).first()
 
     @staticmethod
+    def list_all(db: Session) -> list[TargetHttpAuthSecret]:
+        """Return every stored row, for maintenance tasks such as key rotation."""
+        return db.query(TargetHttpAuthSecret).order_by(TargetHttpAuthSecret.id.asc()).all()
+
+    @staticmethod
     def upsert(db: Session, target_id: int, encrypted_secret: str) -> TargetHttpAuthSecret:
         secret = TargetHttpAuthSecretRepository.get_by_target_id(db, target_id)
         if secret:
