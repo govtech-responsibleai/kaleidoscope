@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 # src/common/startup_checks.py. Tests never connect to DATABASE_URL.
 os.environ.setdefault("JWT_SECRET_KEY", "pytest-jwt-secret-key-not-for-real-use")
 os.environ.setdefault("ADMIN_API_KEY", "pytest-admin-api-key-not-for-real-use")
-os.environ.setdefault("SECRETS_ENCRYPTION_KEY", "pytest-secrets-encryption-key-not-for-real-use")
+os.environ.setdefault("CREDENTIALS_ENCRYPTION_KEY", "pytest-credentials-encryption-key-not-for-real-use")
 os.environ.setdefault("DATABASE_URL", "postgresql://kaleidoscope:pytest-database-password@localhost:5432/kaleidoscope_test")
 os.environ.setdefault("DEV_MODE", "false")
 

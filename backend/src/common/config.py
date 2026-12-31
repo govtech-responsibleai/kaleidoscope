@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     admin_api_key: str  # Required - for creating users via API
     # Required. Encrypts stored target and provider secrets. Keep it separate
     # from jwt_secret_key, so that the login secret can change on its own.
-    secrets_encryption_key: str
+    credentials_encryption_key: str
     google_client_id: Optional[str] = None
     allowed_email_domains: str = ""
     # Path to an editable plain-text whitelist (one email per line) gating self-signup.

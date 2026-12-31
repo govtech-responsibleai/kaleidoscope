@@ -38,7 +38,7 @@ When running with Docker, use `db` as the host (the container name). For local d
 ```bash
 JWT_SECRET_KEY=<random>
 ADMIN_API_KEY=<random>
-SECRETS_ENCRYPTION_KEY=<random>
+CREDENTIALS_ENCRYPTION_KEY=<random>
 SEED_ADMIN_USERNAME=admin
 SEED_ADMIN_PASSWORD=<random>
 DEV_MODE=false
@@ -48,9 +48,9 @@ ALLOWED_EMAIL_DOMAINS=gov.sg,tech.gov.sg
 SIGNUP_WHITELIST_PATH=backend/signup_whitelist.txt
 ```
 
-`JWT_SECRET_KEY` signs auth tokens. `SECRETS_ENCRYPTION_KEY` encrypts stored credentials and must be different from `JWT_SECRET_KEY`. `ADMIN_API_KEY` protects the admin API. `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` can create the first admin user on startup. Google Sign-In is optional and requires both backend and frontend client ID variables plus `ALLOWED_EMAIL_DOMAINS`. `SIGNUP_WHITELIST_PATH` points to an editable email whitelist that enables self-signup; if the file is missing, self-registration is disabled.
+`JWT_SECRET_KEY` signs auth tokens. `CREDENTIALS_ENCRYPTION_KEY` encrypts stored credentials and must be different from `JWT_SECRET_KEY`. `ADMIN_API_KEY` protects the admin API. `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` can create the first admin user on startup. Google Sign-In is optional and requires both backend and frontend client ID variables plus `ALLOWED_EMAIL_DOMAINS`. `SIGNUP_WHITELIST_PATH` points to an editable email whitelist that enables self-signup; if the file is missing, self-registration is disabled.
 
-`JWT_SECRET_KEY`, `ADMIN_API_KEY` and `SECRETS_ENCRYPTION_KEY` must have 32 or more characters, and `SEED_ADMIN_PASSWORD` must have 12 or more. The backend refuses to start when one of them is missing, too short, or a published example value. Generate new values for each deployment with `python3 scripts/generate_secret.py` in `backend/`. If you change `JWT_SECRET_KEY`, users must log in again. To change `SECRETS_ENCRYPTION_KEY`, follow the "Rotate Secrets" steps in `DOCKER.md`, or the stored credentials cannot be read. Run the backend as one process, because the login and QA run limits count in memory.
+`JWT_SECRET_KEY`, `ADMIN_API_KEY` and `CREDENTIALS_ENCRYPTION_KEY` must have 32 or more characters, and `SEED_ADMIN_PASSWORD` must have 12 or more. The backend refuses to start when one of them is missing, too short, or a published example value. Generate new values for each deployment with `python3 scripts/generate_secret.py` in `backend/`. If you change `JWT_SECRET_KEY`, users must log in again. To change `CREDENTIALS_ENCRYPTION_KEY`, follow the "Rotate Secrets" steps in `DOCKER.md`, or the stored credentials cannot be read. Run the backend as one process, because the login and QA run limits count in memory.
 
 `DEV_MODE=true` is for your own machine only. The backend then starts with weak or missing secrets and logs warnings. When the seed variables are not set, it creates the dev admin user (username `dev`, password `dev`).
 

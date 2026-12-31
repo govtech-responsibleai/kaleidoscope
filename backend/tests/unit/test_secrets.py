@@ -23,7 +23,7 @@ class TestStoredSecretEncryption:
         token = encrypt_secret("target-api-key")
 
         assert decrypt_secret(token) == "target-api-key"
-        assert fernet_from_key_material(get_settings().secrets_encryption_key).decrypt(token.encode()) == b"target-api-key"
+        assert fernet_from_key_material(get_settings().credentials_encryption_key).decrypt(token.encode()) == b"target-api-key"
 
     def test_jwt_secret_change_keeps_stored_secrets(self):
         token = encrypt_secret("target-api-key")

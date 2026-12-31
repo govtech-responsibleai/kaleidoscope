@@ -1,13 +1,13 @@
-"""Move stored secrets to the current SECRETS_ENCRYPTION_KEY.
+"""Move stored secrets to the current CREDENTIALS_ENCRYPTION_KEY.
 
 Older versions derived the encryption key from JWT_SECRET_KEY. Run this module
-once after SECRETS_ENCRYPTION_KEY is set and before JWT_SECRET_KEY changes:
+once after CREDENTIALS_ENCRYPTION_KEY is set and before JWT_SECRET_KEY changes:
 
-    OLD_SECRETS_KEY_MATERIAL=<the JWT_SECRET_KEY value that encrypted the rows> \\
+    OLD_CREDENTIALS_KEY_MATERIAL=<the JWT_SECRET_KEY value that encrypted the rows> \\
         uv run python -m src.common.secrets_rotation
 
-The same command also works when SECRETS_ENCRYPTION_KEY itself changes: give the
-old SECRETS_ENCRYPTION_KEY value in OLD_SECRETS_KEY_MATERIAL. Rows that already
+The same command also works when CREDENTIALS_ENCRYPTION_KEY itself changes: give the
+old CREDENTIALS_ENCRYPTION_KEY value in OLD_CREDENTIALS_KEY_MATERIAL. Rows that already
 use the current key are left unchanged, so the command is safe to run again.
 """
 
@@ -27,7 +27,7 @@ from src.common.database.repositories import (
 )
 from src.common.secrets import fernet_from_key_material, reencrypt_secret
 
-OLD_KEY_ENV = "OLD_SECRETS_KEY_MATERIAL"
+OLD_KEY_ENV = "OLD_CREDENTIALS_KEY_MATERIAL"
 
 
 @dataclass

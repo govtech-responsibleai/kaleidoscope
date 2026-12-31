@@ -24,7 +24,7 @@ def make_settings(**overrides) -> Settings:
     values = {
         "jwt_secret_key": STRONG_JWT,
         "admin_api_key": STRONG_ADMIN_KEY,
-        "secrets_encryption_key": STRONG_ENCRYPTION_KEY,
+        "credentials_encryption_key": STRONG_ENCRYPTION_KEY,
         "database_url": STRONG_DATABASE_URL,
         "seed_admin_username": None,
         "seed_admin_password": None,
@@ -57,9 +57,9 @@ class TestCheckStartupSettings:
             ("admin_api_key", "", "ADMIN_API_KEY"),
             ("admin_api_key", "dev-admin-key", "ADMIN_API_KEY"),
             ("admin_api_key", "short-key", "ADMIN_API_KEY"),
-            ("secrets_encryption_key", "", "SECRETS_ENCRYPTION_KEY"),
-            ("secrets_encryption_key", "changeme", "SECRETS_ENCRYPTION_KEY"),
-            ("secrets_encryption_key", "short-key", "SECRETS_ENCRYPTION_KEY"),
+            ("credentials_encryption_key", "", "CREDENTIALS_ENCRYPTION_KEY"),
+            ("credentials_encryption_key", "changeme", "CREDENTIALS_ENCRYPTION_KEY"),
+            ("credentials_encryption_key", "short-key", "CREDENTIALS_ENCRYPTION_KEY"),
             ("database_url", "postgresql://kaleidoscope@db:5432/kaleidoscope", "DATABASE_URL"),
             ("database_url", "postgresql://kaleidoscope:kaleidoscope_dev_password@db:5432/kaleidoscope", "DATABASE_URL"),
             ("database_url", "postgresql://kaleidoscope:short@db:5432/kaleidoscope", "DATABASE_URL"),
@@ -78,9 +78,9 @@ class TestCheckStartupSettings:
             assert value not in message
 
     def test_refuses_encryption_key_equal_to_jwt_secret(self):
-        settings = make_settings(secrets_encryption_key=STRONG_JWT)
+        settings = make_settings(credentials_encryption_key=STRONG_JWT)
 
-        with pytest.raises(StartupSettingsError, match="SECRETS_ENCRYPTION_KEY must be different"):
+        with pytest.raises(StartupSettingsError, match="CREDENTIALS_ENCRYPTION_KEY must be different"):
             check_startup_settings(settings)
 
     def test_refuses_published_seed_admin_password(self):

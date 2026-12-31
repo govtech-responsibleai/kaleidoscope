@@ -26,7 +26,7 @@ def fernet_from_key_material(key_material: str) -> Fernet:
 
 
 def _fernet() -> Fernet:
-    return fernet_from_key_material(get_settings().secrets_encryption_key)
+    return fernet_from_key_material(get_settings().credentials_encryption_key)
 
 
 def encrypt_secret(secret: str) -> str:
