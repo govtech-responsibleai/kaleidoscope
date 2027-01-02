@@ -199,6 +199,32 @@ def canonicalize_rubric_option_value(
     return stripped
 
 
+def require_rubric_option_value(
+    rubric: TargetRubric,
+    value: str | None,
+    field_name: str = "option_value",
+) -> str:
+    """Return the canonical rubric option for a human-supplied label.
+
+    Args:
+        rubric: Rubric whose options define the allowed labels.
+        value: Label supplied by the user.
+        field_name: Request field name used in the error message.
+
+    Returns:
+        The canonical option value, as stored in the rubric.
+
+    Raises:
+        ValueError: If the value is empty or matches no rubric option.
+    """
+    canonical = canonicalize_rubric_option_value(rubric, value)
+    if canonical is None or canonical not in rubric_option_values(rubric):
+        raise ValueError(
+            f"{field_name} must match one of the rubric options for rubric {rubric.id}"
+        )
+    return canonical
+
+
 def accuracy_label_from_bool(label: bool, rubric: TargetRubric | dict | None = None) -> str:
     resolved_rubric = rubric or get_premade_template("accuracy")
     if resolved_rubric is None:

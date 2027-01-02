@@ -596,3 +596,60 @@ class TestLegacyAnnotationStorage:
         assert data["rubric_id"] == sample_rubric.id
         assert data["option_value"] == "Professional"
         assert data["notes"] == "Reviewed"
+
+    @pytest.mark.parametrize("option_value", ["Unsupported label", "   "])
+    @pytest.mark.parametrize("route", ["upsert", "create", "bulk", "update"])
+    def test_annotation_writes_reject_values_outside_rubric_options(
+        self,
+        test_client,
+        test_db,
+        sample_answer,
+        sample_rubric,
+        route,
+        option_value,
+    ):
+        """Every annotation write path returns 400 unless option_value is a rubric option."""
+        from src.common.database.models import Annotation
+
+        existing = Annotation(
+            answer_id=sample_answer.id,
+            rubric_id=sample_rubric.id,
+            option_value="Professional",
+        )
+        test_db.add(existing)
+        test_db.commit()
+
+        if route == "upsert":
+            response = test_client.put(
+                f"/api/v1/answers/{sample_answer.id}/annotations/{sample_rubric.id}",
+                json={"option_value": option_value},
+            )
+        elif route == "create":
+            response = test_client.post(
+                "/api/v1/annotations",
+                json={
+                    "answer_id": sample_answer.id,
+                    "rubric_id": sample_rubric.id,
+                    "option_value": option_value,
+                },
+            )
+        elif route == "bulk":
+            response = test_client.post(
+                "/api/v1/annotations/bulk",
+                json={
+                    "rubric_id": sample_rubric.id,
+                    "annotations": [{"answer_id": sample_answer.id, "option_value": option_value}],
+                },
+            )
+        else:
+            response = test_client.put(
+                f"/api/v1/annotations/{existing.id}",
+                json={"rubric_id": sample_rubric.id, "option_value": option_value},
+            )
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            f"option_value must match one of the rubric options for rubric {sample_rubric.id}"
+        )
+        test_db.refresh(existing)
+        assert existing.option_value == "Professional"
