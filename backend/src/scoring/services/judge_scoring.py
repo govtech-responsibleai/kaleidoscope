@@ -190,7 +190,7 @@ class AnswerJudge:
 
     def _render_rubric_prompt(self, loader: Any, template: str, **variables: Any) -> str:
         """
-        Render a rubric judge prompt in the sandboxed string environment.
+        Render a rubric judge prompt by replacing its placeholders.
 
         Args:
             loader: Prompt template loader.
