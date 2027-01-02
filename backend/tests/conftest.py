@@ -130,7 +130,11 @@ def mock_target_dns(monkeypatch):
     async def fake_resolve(host: str, port: int) -> list[str]:
         return list(answers)
 
+    def fake_resolve_sync(host: str, port: int) -> list[str]:
+        return list(answers)
+
     monkeypatch.setattr(outbound, "_resolve_host", fake_resolve)
+    monkeypatch.setattr(outbound, "_resolve_host_sync", fake_resolve_sync)
     return answers
 
 
