@@ -6,7 +6,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from src.common.database.models import Answer, AnswerLabelOverride, TargetRubric
-from src.rubric.services.system_rubrics import canonicalize_rubric_option_value, rubric_option_values
+from src.rubric.services.system_rubrics import require_rubric_option_value
 
 
 class AnswerLabelOverrideRepository:
@@ -23,14 +23,7 @@ class AnswerLabelOverrideRepository:
         if rubric is None:
             raise ValueError(f"Rubric {rubric_id} not found")
 
-        canonical_value = canonicalize_rubric_option_value(rubric, edited_value)
-        if canonical_value is None:
-            raise ValueError("edited_value must be a non-empty rubric option")
-
-        if canonical_value not in rubric_option_values(rubric):
-            raise ValueError(
-                f"edited_value must match one of the rubric options for rubric {rubric_id}"
-            )
+        canonical_value = require_rubric_option_value(rubric, edited_value, "edited_value")
 
         override = (
             db.query(AnswerLabelOverride)

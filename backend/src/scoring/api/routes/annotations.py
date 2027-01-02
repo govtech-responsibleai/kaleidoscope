@@ -20,7 +20,7 @@ from src.common.models import (
     AnnotationResponse,
     AnnotationUpdate,
 )
-from src.rubric.services.system_rubrics import canonicalize_rubric_option_value
+from src.rubric.services.system_rubrics import require_rubric_option_value
 
 
 class AnswerAnnotationUpsert(BaseModel):
@@ -234,7 +234,10 @@ def upsert_annotation(
     """Create or update an annotation row for an answer and rubric."""
     answer = _get_answer_or_404(db, answer_id)
     rubric = require_rubric_for_answer(db, rubric_id, answer)
-    option_value = canonicalize_rubric_option_value(rubric, data.option_value)
+    try:
+        option_value = require_rubric_option_value(rubric, data.option_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     existing = _get_answer_annotation_row(db, answer_id, rubric_id)
 

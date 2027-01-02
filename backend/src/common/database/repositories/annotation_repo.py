@@ -7,7 +7,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from src.common.database.models import Annotation, Answer, Snapshot, TargetRubric
-from src.rubric.services.system_rubrics import canonicalize_rubric_option_value
+from src.rubric.services.system_rubrics import canonicalize_rubric_option_value, require_rubric_option_value
 
 
 @dataclass
@@ -78,9 +78,7 @@ class AnnotationRepository:
         answer_id = annotation_data["answer_id"]
         rubric_id = annotation_data["rubric_id"]
         rubric = AnnotationRepository._validate_answer_rubric_scope(db, answer_id, rubric_id)
-        option_value = canonicalize_rubric_option_value(rubric, annotation_data["option_value"])
-        if option_value is None:
-            raise ValueError("option_value is required")
+        option_value = require_rubric_option_value(rubric, annotation_data["option_value"])
 
         annotation = AnnotationRepository._get_row(db, answer_id, rubric_id)
         if annotation is None:
@@ -109,9 +107,7 @@ class AnnotationRepository:
             answer = AnnotationRepository._require_answer(db, answer_id)
             if answer.snapshot is None or answer.snapshot.target_id != rubric.target_id:
                 raise ValueError(f"Rubric {rubric_id} does not belong to answer {answer_id}")
-            option_value = canonicalize_rubric_option_value(rubric, data["option_value"])
-            if option_value is None:
-                raise ValueError("option_value is required")
+            option_value = require_rubric_option_value(rubric, data["option_value"])
 
             annotation = AnnotationRepository._get_row(db, answer_id, rubric_id)
             if annotation is None:
@@ -271,10 +267,7 @@ class AnnotationRepository:
             return None
 
         if "option_value" in annotation_data:
-            option_value = canonicalize_rubric_option_value(annotation.rubric, annotation_data["option_value"])
-            if option_value is None:
-                raise ValueError("option_value is required")
-            annotation.option_value = option_value
+            annotation.option_value = require_rubric_option_value(annotation.rubric, annotation_data["option_value"])
         if "notes" in annotation_data:
             annotation.notes = annotation_data["notes"]
         db.commit()
