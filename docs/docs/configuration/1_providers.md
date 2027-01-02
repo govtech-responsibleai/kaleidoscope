@@ -30,6 +30,10 @@ If a shared key is already configured for a provider, users see it as "Managed" 
 | **OpenRouter** | `OPENROUTER_API_KEY` (optional: `OPENROUTER_API_BASE`) | `openrouter/openrouter/free` |
 | **Fireworks** | `FIREWORKS_AI_API_KEY` | `fireworks/qwen3p6-plus` |
 
+## Provider API Base URLs
+
+`AZURE_API_BASE` and `OPENROUTER_API_BASE` must use `https://`, and their host must be a public address. Kaleidoscope refuses loopback, private, link-local, cloud metadata, and other reserved addresses. It checks the URL when a user saves personal credentials (the save fails with a `400` error) and again before each LLM call. The call-time check also applies to shared values from the environment. To use a provider gateway on `localhost` or on a private network, set `ALLOW_PRIVATE_TARGETS=true`. See [Environment Variables](./2_environment-variables.md#private-target-addresses).
+
 :::note
 Default models are intentionally small. We recommend running multiple small models as judges and calculating their reliability scores as a baseline. After which, you can add more advanced models and compare whether the cost increase is justified by improved alignment.
 :::
