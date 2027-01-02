@@ -65,13 +65,22 @@ The editor lets you:
 
 ### What a Judge Prompt Can Contain
 
-The judge prompt is a Jinja2 template. Use these placeholders to insert values for each answer:
+The judge prompt is plain text with placeholders. Write a placeholder as `{{ name }}`. Kaleidoscope replaces each placeholder with its value for the answer that it scores.
 
-- `{{ Question }}` inserts the user question.
-- `{{ Answer }}` inserts the chatbot response.
+Response-level rubrics can use these placeholders:
+
+- `{{ Question }}` and `{{ question_text }}` insert the user question.
+- `{{ Answer }}` and `{{ answer_text }}` insert the chatbot response.
 - `{{ rubric_name }}`, `{{ rubric_criteria }}` and `{{ rubric_options }}` insert the rubric fields.
 
-You can also use simple Jinja2 statements, such as `{% if %}` and `{% for %}`, over these values. Kaleidoscope renders the prompt in a restricted environment. The prompt can read the values above. It cannot call Python code or read other data on the server. If a prompt uses an operation that the restricted environment does not allow, or has a syntax error, scoring fails for that answer and the job shows the error.
+Claim-based rubrics can use these placeholders:
+
+- `{{ question_text }}` inserts the user question.
+- `{{ answer_text }}` inserts the chatbot response.
+- `{{ claim_text }}` inserts the claim that the judge checks.
+- `{{ kb_documents }}` inserts the knowledge base text or the RAG citations.
+
+A placeholder with a name that is not in these lists inserts empty text. The prompt does not support Jinja2 statements, filters or expressions, such as `{% if %}`, `{% for %}` or `{{ name | upper }}`. Kaleidoscope does not run them. They stay in the prompt as written. If the prompt is longer than 20,000,000 characters after Kaleidoscope inserts the values, scoring fails for that answer and the job shows the error.
 
 When Kaleidoscope builds a basic prompt from the rubric name, criteria and options, it inserts them as plain text. Characters such as `{{` in these fields appear in the prompt as written.
 
