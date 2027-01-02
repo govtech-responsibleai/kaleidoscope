@@ -5,6 +5,16 @@ Integration tests for question generation API endpoints.
 import io
 import pytest
 
+from src.common.database.models import Persona, StatusEnum
+from src.common.limits import (
+    MAX_GENERATION_COUNT,
+    MAX_GENERATION_LANGUAGES,
+    MAX_GENERATION_PERSONA_LANGUAGE_PAIRS,
+    MAX_GENERATION_SAMPLE_CHARS,
+    MAX_GENERATION_SAMPLES,
+    MAX_LANGUAGE_NAME_CHARS,
+)
+
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("with_provider_bypass")]
 
 class TestQuestionGenerationAPI:
@@ -219,6 +229,92 @@ class TestQuestionGenerationAPI:
 
         assert response.status_code == 400
         assert "per persona per language" in response.json()["detail"].lower()
+
+    def test_question_generation_accepts_largest_allowed_job(
+        self, test_client, sample_target, sample_personas
+    ):
+        """A job at the count and language limits is accepted."""
+        response = test_client.post(
+            "/api/v1/jobs/questions",
+            json={
+                "target_id": sample_target.id,
+                "count_requested": MAX_GENERATION_COUNT,
+                "model_used": "gpt-4o-mini",
+                "persona_ids": [sample_personas[0].id],
+                "languages": [f"Language {i}" for i in range(MAX_GENERATION_LANGUAGES)],
+            },
+        )
+
+        assert response.status_code == 201
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"count_requested": MAX_GENERATION_COUNT + 1},
+            {"languages": [f"Language {i}" for i in range(MAX_GENERATION_LANGUAGES + 1)]},
+            {"languages": ["x" * (MAX_LANGUAGE_NAME_CHARS + 1)]},
+            {"persona_ids": list(range(1, MAX_GENERATION_COUNT + 2))},
+            {"sample_questions": ["Example?"] * (MAX_GENERATION_SAMPLES + 1)},
+            {"sample_questions": ["x" * (MAX_GENERATION_SAMPLE_CHARS + 1)]},
+        ],
+        ids=[
+            "count",
+            "languages",
+            "language_name",
+            "persona_ids",
+            "sample_questions",
+            "sample_question_text",
+        ],
+    )
+    def test_question_generation_rejects_oversized_request(
+        self, test_client, sample_target, overrides
+    ):
+        """Requests above the job size limits fail validation."""
+        response = test_client.post(
+            "/api/v1/jobs/questions",
+            json={
+                "target_id": sample_target.id,
+                "count_requested": 10,
+                "model_used": "gpt-4o-mini",
+                **overrides,
+            },
+        )
+
+        assert response.status_code == 422
+
+    def test_question_generation_rejects_too_many_persona_language_pairs(
+        self, test_client, test_db, sample_target, sample_job
+    ):
+        """Personas x languages must stay within the per-job limit."""
+        personas = [
+            Persona(
+                job_id=sample_job.id,
+                target_id=sample_target.id,
+                title=f"Persona {i}",
+                info="Info",
+                style="Style",
+                use_case="Use case",
+                status=StatusEnum.approved,
+            )
+            for i in range(4)
+        ]
+        test_db.add_all(personas)
+        test_db.commit()
+        language_count = MAX_GENERATION_PERSONA_LANGUAGE_PAIRS // len(personas) + 1
+
+        response = test_client.post(
+            "/api/v1/jobs/questions",
+            json={
+                "target_id": sample_target.id,
+                "count_requested": MAX_GENERATION_COUNT,
+                "model_used": "gpt-4o-mini",
+                "persona_ids": [p.id for p in personas],
+                "languages": [f"Language {i}" for i in range(language_count)],
+            },
+        )
+
+        assert response.status_code == 400
+        assert "personas x languages" in response.json()["detail"].lower()
 
 
 class TestQuestionUploadAPI:

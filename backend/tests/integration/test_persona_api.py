@@ -5,6 +5,7 @@ Integration tests for persona generation API endpoints.
 import pytest
 from unittest.mock import patch, MagicMock
 
+from src.common.limits import MAX_GENERATION_SAMPLES
 from src.common.models import PersonaBase, PersonaListOutput
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("with_provider_bypass")]
@@ -132,6 +133,22 @@ class TestPersonaGenerationAPI:
 
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
+
+    def test_generate_personas_rejects_too_many_sample_personas(
+        self, test_client, sample_target
+    ):
+        """Persona jobs accept a limited number of example personas."""
+        response = test_client.post(
+            "/api/v1/jobs/personas",
+            json={
+                "target_id": sample_target.id,
+                "count_requested": 3,
+                "model_used": "gpt-4o-mini",
+                "sample_personas": ["Example persona"] * (MAX_GENERATION_SAMPLES + 1),
+            },
+        )
+
+        assert response.status_code == 422
 
 
 class TestNemotronSampleAPI:
