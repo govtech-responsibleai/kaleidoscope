@@ -109,6 +109,7 @@ Uploads have these limits:
 | Limit | Value |
 | --- | --- |
 | File size | 25 MB |
+| Expanded size of an Excel file | 30 MB, and 5 MB for each XML part |
 | Inputs per upload | 5,000 |
 | Length of one input | 10,000 characters |
 

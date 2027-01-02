@@ -13,6 +13,7 @@ from src.common.limits import (
     MAX_ARCHIVE_COMPRESSION_RATIO,
     MAX_ARCHIVE_MEMBERS,
     MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+    MAX_ARCHIVE_XML_PART_BYTES,
     MAX_UPLOAD_BYTES,
     MULTIPART_OVERHEAD_BYTES,
     UPLOAD_READ_CHUNK_BYTES,
@@ -20,6 +21,7 @@ from src.common.limits import (
 
 PDF_MAGIC = b"%PDF-"
 ZIP_MAGIC = b"PK\x03\x04"
+XML_PART_SUFFIXES = (".xml", ".rels")
 # The PDF format allows a few bytes before the header.
 PDF_MAGIC_SEARCH_BYTES = 1024
 
@@ -98,7 +100,8 @@ def check_archive_limits(content: bytes) -> None:
 
     Raises:
         ValueError: If the file is not a valid zip, or its member count, total
-            uncompressed size or a member's compression ratio is over a limit
+            uncompressed size, an XML part's size or a member's compression
+            ratio is over a limit
     """
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -118,6 +121,14 @@ def check_archive_limits(content: bytes) -> None:
             raise ValueError(
                 "Archive content is too large when expanded. "
                 f"The maximum is {MAX_ARCHIVE_UNCOMPRESSED_BYTES // (1024 * 1024)} MB."
+            )
+        if (
+            member.filename.lower().endswith(XML_PART_SUFFIXES)
+            and member.file_size > MAX_ARCHIVE_XML_PART_BYTES
+        ):
+            raise ValueError(
+                f"Archive part '{member.filename}' is too large when expanded. "
+                f"The maximum is {MAX_ARCHIVE_XML_PART_BYTES // (1024 * 1024)} MB."
             )
         if member.file_size > ARCHIVE_RATIO_CHECK_MIN_BYTES:
             ratio = member.file_size / max(member.compress_size, 1)

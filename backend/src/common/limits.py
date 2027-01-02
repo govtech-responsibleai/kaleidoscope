@@ -13,7 +13,10 @@ MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 # Zip based formats (DOCX and XLSX)
 MAX_ARCHIVE_MEMBERS = 1000
-MAX_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 30 * 1024 * 1024  # 30 MB
+# XML parts are parsed into an in-memory tree that can be many times larger
+# than the XML bytes, so each XML part has its own smaller limit.
+MAX_ARCHIVE_XML_PART_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_ARCHIVE_COMPRESSION_RATIO = 100
 # Small members can compress very well. The ratio check applies only to
 # members that expand to more than this size.

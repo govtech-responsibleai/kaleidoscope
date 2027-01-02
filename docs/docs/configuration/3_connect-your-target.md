@@ -79,7 +79,7 @@ Optionally upload documents (PDF, DOCX, TXT, or Markdown) that describe what you
 - Evaluate accuracy claims against source material
 - Provide context to judges during claim-based scoring
 
-Each document can be up to 25 MB. A PDF can have up to 500 pages, and the text taken from one document can be up to 5 million characters. Kaleidoscope checks that the file content matches its type, so a file named `.pdf` must be a real PDF. DOCX files that expand to more than 100 MB are rejected.
+Each document can be up to 25 MB. A PDF can have up to 500 pages, and the text taken from one document can be up to 5 million characters. Kaleidoscope checks that the file content matches its type, so a file named `.pdf` must be a real PDF. A DOCX file can expand to at most 30 MB, and each XML part inside it can expand to at most 5 MB. Kaleidoscope rejects a file that is over these limits.
 
 ## What's Next
 
