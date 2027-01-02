@@ -48,11 +48,11 @@ Passwords for new accounts must have at least 12 characters. This applies to sel
 
 ## Login attempt limit
 
-The password login counts failed attempts. After 5 failed attempts for one username in 15 minutes, or 20 failed attempts from one client IP in 15 minutes, the login returns `429 Too Many Requests` with a `Retry-After` header. The header gives the number of seconds to wait. A correct login clears the failed attempts for that username.
+The password login counts each attempt when it starts, before the password check. After 5 failed attempts for one username from one client IP in 15 minutes, or 20 failed attempts from one client IP in 15 minutes, the login returns `429 Too Many Requests` with a `Retry-After` header. The header gives the number of seconds to wait. A correct login clears the failed attempts for that username and IP, and it does not count toward the IP limit. Failed attempts from one client IP do not block the same username from other client IPs.
 
 The counts are kept in the memory of the backend process. A restart clears them. If you run more than one backend process, each process keeps its own counts.
 
-The limit uses the client IP that the backend sees. Behind a reverse proxy or load balancer, that IP is the proxy's address, so all users share one IP count. Then 20 failed logins from any users block every login for 15 minutes.
+The limit uses the client IP that the backend sees. Behind a reverse proxy or load balancer, that IP is the proxy's address, so all users share one IP count. Then 20 failed logins from any users block every login for 15 minutes, and 5 failed logins for one username block that username for everyone.
 
 To use the real client IP, the proxy must send `X-Forwarded-For`, and the backend must trust the proxy. Set `FORWARDED_ALLOW_IPS` in the backend environment to the proxy's IP addresses or CIDR ranges, separated by commas:
 
