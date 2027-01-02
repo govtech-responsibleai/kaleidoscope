@@ -3,9 +3,22 @@ Pydantic models for Job API requests and responses.
 """
 
 from datetime import datetime
-from typing import Optional, List
+from typing import Annotated, Optional, List
 from pydantic import BaseModel, Field
 from enum import Enum
+
+from src.common.limits import (
+    MAX_GENERATION_COUNT,
+    MAX_GENERATION_LANGUAGES,
+    MAX_GENERATION_SAMPLE_CHARS,
+    MAX_GENERATION_SAMPLES,
+    MAX_INPUT_STYLE_CHARS,
+    MAX_LANGUAGE_NAME_CHARS,
+    MAX_MODEL_NAME_CHARS,
+)
+
+LanguageName = Annotated[str, Field(max_length=MAX_LANGUAGE_NAME_CHARS)]
+SampleText = Annotated[str, Field(max_length=MAX_GENERATION_SAMPLE_CHARS)]
 
 
 class JobType(str, Enum):
@@ -24,13 +37,42 @@ class JobStatus(str, Enum):
 class JobCreate(BaseModel):
     """Request model for creating a generation job."""
     target_id: int = Field(..., description="Target ID for the generation job")
-    count_requested: Optional[int] = Field(None, description="Number of items to generate. Defaults to DEFAULT_QUESTION_COUNT from settings.", gt=0)
-    model_used: Optional[str] = Field(None, description="LLM model to use. If not specified, uses the configured default model.")
-    persona_ids: Optional[List[int]] = Field(None, description="List of persona IDs (for question generation only). If not provided, generates for all approved personas.")
-    input_style: Optional[str] = Field(None, description="Input style for question generation (brief, regular, detailed). Defaults to regular.")
-    languages: Optional[List[str]] = Field(None, description="Languages to split the question set across (for question generation only). Defaults to English. The count_requested total is divided evenly across these languages.")
-    sample_personas: Optional[List[str]] = Field(None, description="Optional list of example persona descriptions (for persona generation only)")
-    sample_questions: Optional[List[str]] = Field(None, description="Optional list of example questions (for question generation only)")
+    count_requested: Optional[int] = Field(
+        None,
+        description="Number of items to generate. Defaults to DEFAULT_QUESTION_COUNT from settings.",
+        gt=0,
+        le=MAX_GENERATION_COUNT,
+    )
+    model_used: Optional[str] = Field(
+        None,
+        description="LLM model to use. If not specified, uses the configured default model.",
+        max_length=MAX_MODEL_NAME_CHARS,
+    )
+    persona_ids: Optional[List[int]] = Field(
+        None,
+        description="List of persona IDs (for question generation only). If not provided, generates for all approved personas.",
+        max_length=MAX_GENERATION_COUNT,
+    )
+    input_style: Optional[str] = Field(
+        None,
+        description="Input style for question generation (brief, regular, detailed). Defaults to regular.",
+        max_length=MAX_INPUT_STYLE_CHARS,
+    )
+    languages: Optional[List[LanguageName]] = Field(
+        None,
+        description="Languages to split the question set across (for question generation only). Defaults to English. The count_requested total is divided evenly across these languages.",
+        max_length=MAX_GENERATION_LANGUAGES,
+    )
+    sample_personas: Optional[List[SampleText]] = Field(
+        None,
+        description="Optional list of example persona descriptions (for persona generation only)",
+        max_length=MAX_GENERATION_SAMPLES,
+    )
+    sample_questions: Optional[List[SampleText]] = Field(
+        None,
+        description="Optional list of example questions (for question generation only)",
+        max_length=MAX_GENERATION_SAMPLES,
+    )
 
 
 class JobResponse(BaseModel):

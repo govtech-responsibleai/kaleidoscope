@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from src.common.database.connection import get_db
 from src.common.config import get_settings
+from src.common.limits import MAX_GENERATION_PERSONA_LANGUAGE_PAIRS
 from src.common.database.repositories import (
     JobRepository,
     TargetRepository,
@@ -248,6 +249,15 @@ def create_question_generation_job_for_target(
     # Each language gets an even slice of the total, and each slice needs at least
     # one question per persona, so the total must cover personas x languages.
     min_required = selected_persona_count * num_languages
+    if min_required > MAX_GENERATION_PERSONA_LANGUAGE_PAIRS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Question generation supports at most {MAX_GENERATION_PERSONA_LANGUAGE_PAIRS} "
+                f"personas x languages per job: requested {selected_persona_count} personas "
+                f"x {num_languages} languages"
+            ),
+        )
     if resolved_count_requested < min_required:
         if num_languages > 1:
             detail = (

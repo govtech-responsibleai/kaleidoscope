@@ -53,15 +53,30 @@ Once you have approved personas, generate test inputs from their perspectives. F
 
 | Setting | Options | Effect |
 |---------|---------|--------|
-| **Count** | Any number | Total number of inputs to generate (distributed across personas and languages) |
+| **Count** | 1 to 200 | Total number of inputs to generate (distributed across personas and languages) |
 | **Input style** | Brief / Regular / Detailed | How much context the LLM prompt includes when generating |
 | **Model** | Any configured model | Which LLM generates the inputs |
-| **Languages** | Any selection (default: English) | Which languages to generate inputs in; the total count is split evenly across selected languages |
+| **Languages** | Up to 60 (default: English) | Which languages to generate inputs in; the total count is split evenly across selected languages |
 
 
 <div style={{maxWidth: '80%', margin: '0 auto'}}>
 ![Configure questions](/img/screenshots/configure_questions.png)
 </div>
+
+### Job Size Limits
+
+Each generation job has these limits:
+
+- A job can ask for at most 200 inputs.
+- A job can use at most 60 languages, and each language name can have at most 64 characters.
+- Each persona needs at least one input in each language, so the number of personas multiplied by the number of languages must be 200 or less.
+- A job can include at most 20 example inputs or example personas, and each example can have at most 2,000 characters.
+
+Kaleidoscope rejects a job that is larger than these limits. To generate more inputs, run more than one job.
+
+:::info For developers
+These limits are set in [`backend/src/common/limits.py`](https://github.com/govtech-responsibleai/kaleidoscope/blob/main/backend/src/common/limits.py).
+:::
 
 ### Distribution Logic
 
