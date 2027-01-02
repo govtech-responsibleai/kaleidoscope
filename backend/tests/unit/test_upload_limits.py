@@ -11,7 +11,11 @@ from docx import Document as DocxDocument
 from fastapi import HTTPException, UploadFile
 from pypdf import PdfWriter
 
-from src.common.limits import MAX_QUESTION_TEXT_CHARS, MAX_UPLOAD_QUESTION_ROWS
+from src.common.limits import (
+    MAX_ARCHIVE_XML_PART_BYTES,
+    MAX_QUESTION_TEXT_CHARS,
+    MAX_UPLOAD_QUESTION_ROWS,
+)
 from src.common.services import document_processor, upload_guard
 from src.common.services.document_processor import DocumentProcessor
 from src.common.services.upload_guard import check_archive_limits, read_upload_limited
@@ -117,6 +121,16 @@ class TestArchiveLimits:
         archive = build_zip({"a.xml": b"a" * 600, "b.xml": b"b" * 600}, compression=zipfile.ZIP_STORED)
         with pytest.raises(ValueError, match="too large when expanded"):
             check_archive_limits(archive)
+
+    def test_rejects_xml_part_over_part_limit(self):
+        oversized_xml = b"<w:p/>" * (MAX_ARCHIVE_XML_PART_BYTES // 6 + 1)
+        archive = build_zip({"word/document.xml": oversized_xml}, compression=zipfile.ZIP_STORED)
+        with pytest.raises(ValueError, match="part 'word/document.xml' is too large"):
+            check_archive_limits(archive)
+
+    def test_part_limit_applies_only_to_xml_parts(self):
+        image = b"\x89PNG" + b"\0" * MAX_ARCHIVE_XML_PART_BYTES
+        check_archive_limits(build_zip({"word/media/image1.png": image}, compression=zipfile.ZIP_STORED))
 
     def test_rejects_archive_with_too_many_members(self, monkeypatch):
         monkeypatch.setattr(upload_guard, "MAX_ARCHIVE_MEMBERS", 2)
