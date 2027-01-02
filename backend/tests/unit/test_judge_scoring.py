@@ -5,6 +5,7 @@ Unit tests for AnswerJudge service.
 import pytest
 from unittest.mock import Mock, patch, MagicMock, AsyncMock
 
+from src.common.prompts import template_loader
 from src.scoring.services.judge_scoring import AnswerJudge
 from src.common.database.models import JobStatusEnum
 from src.common.models import ClaimJudgmentResult, RubricJudgmentResult
@@ -524,15 +525,12 @@ class TestAnswerJudgeErrors:
 
     @pytest.mark.asyncio
     @patch('src.scoring.services.judge_scoring.LLMClient')
-    async def test_response_level_rejected_prompt_fails_answer_scoring(
-        self, mock_llm_class, test_db, test_db_factory, sample_qa_job, sample_judge_response_level, sample_rubric, tmp_path
+    async def test_response_level_prompt_over_limit_fails_answer_scoring(
+        self, mock_llm_class, test_db, test_db_factory, sample_qa_job, sample_judge_response_level, sample_rubric, monkeypatch
     ):
-        """A rubric prompt that reaches for Python internals fails this job with a clear error and runs nothing."""
-        marker = tmp_path / "marker"
-        sample_rubric.judge_prompt = (
-            "{{ Question }}{{ Answer }}"
-            f"{{{{ cycler.__init__.__globals__.os.system('touch {marker}') }}}}"
-        )
+        """A rubric prompt that renders longer than the limit fails this job with a clear error and calls no LLM."""
+        monkeypatch.setattr(template_loader, "MAX_RENDERED_PROMPT_CHARS", 10)
+        sample_rubric.judge_prompt = "{{ Question }}{{ Answer }}"
         sample_qa_job.judge_id = sample_judge_response_level.id
         test_db.commit()
 
@@ -547,7 +545,6 @@ class TestAnswerJudgeErrors:
             scorer = AnswerJudge(test_db_factory, sample_qa_job.id)
             await scorer.score()
 
-        assert not marker.exists()
         mock_llm_instance.generate_structured_async.assert_not_called()
         test_db.refresh(sample_qa_job)
         assert sample_qa_job.status == JobStatusEnum.failed

@@ -3,12 +3,16 @@ Unit tests for rendering judge prompt templates from strings.
 """
 
 import pytest
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
+from src.common.prompts import template_loader
 from src.common.prompts.template_loader import (
     PromptRenderError,
     PromptTemplateLoader,
     escape_template_text,
 )
+from src.rubric.services.prompt_files import load_prompt_template_text
+from src.rubric.services.premade_rubrics import PREMADE_RUBRIC_TEMPLATES
 from src.rubric.services.rubric_augmenter import build_fallback_judge_prompt
 
 
@@ -30,7 +34,7 @@ class TestRenderFromString:
         template = (
             "Evaluate the response.\n\n"
             "**User Question:**\n{{ Question }}\n\n"
-            "**Chatbot Response:**\n{{ Answer }}\n"
+            "**Chatbot Response:**\n{{Answer}}\n"
         )
 
         rendered = loader.render_from_string(
@@ -45,55 +49,89 @@ class TestRenderFromString:
             "**Chatbot Response:**\nUse the online portal."
         )
 
-    def test_prompt_can_use_loops_and_conditions(self):
-        """Normal Jinja2 statements over the given variables still work."""
+    def test_unknown_placeholder_renders_empty(self):
+        """A placeholder for a variable that is not given renders as empty text."""
         loader = PromptTemplateLoader()
-        template = (
-            "{% for opt in rubric_options %}- {{ opt.option }}\n{% endfor %}"
-            "{% if kb_documents %}KB: {{ kb_documents }}{% endif %}"
-        )
+
+        assert loader.render_from_string("A{{ missing }}B", Question="q") == "AB"
+
+    def test_inserted_values_are_not_rendered_again(self):
+        """Placeholder syntax inside a value appears in the output as written."""
+        loader = PromptTemplateLoader()
 
         rendered = loader.render_from_string(
-            template,
-            rubric_options=[{"option": "Good"}, {"option": "Bad"}],
-            kb_documents="doc text",
+            "{{ Question }} / {{ Answer }}",
+            Question="q",
+            Answer="{{ Question }} {% if x %}",
         )
 
-        assert rendered == "- Good\n- Bad\nKB: doc text"
+        assert rendered == "q / {{ Question }} {% if x %}"
 
-    def test_prompt_cannot_access_python_internals(self, tmp_path):
-        """A template that reaches for Python internals is rejected and runs nothing."""
-        loader = PromptTemplateLoader()
-        marker = tmp_path / "marker"
-
-        with pytest.raises(PromptRenderError):
-            loader.render_from_string(
-                _python_internals_template(str(marker)),
-                Question="q",
-                Answer="a",
-            )
-
-        assert not marker.exists()
-
-    def test_prompt_cannot_change_given_variables(self):
-        """A template cannot call methods that change the objects it receives."""
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "{% for opt in rubric_options %}- {{ opt.option }}\n{% endfor %}",
+            "{% if kb_documents %}KB{% endif %}{# note #}",
+            "{{ 'a' * 1000 }}",
+            "{{ rubric_options.append({'option': 'Extra'}) }}",
+            "{% if %}",
+        ],
+    )
+    def test_template_logic_is_not_run(self, template):
+        """Statements, comments and expressions stay in the output as plain text."""
         loader = PromptTemplateLoader()
         options = [{"option": "Good"}]
 
-        with pytest.raises(PromptRenderError):
-            loader.render_from_string(
-                "{{ rubric_options.append({'option': 'Extra'}) }}",
-                rubric_options=options,
-            )
+        rendered = loader.render_from_string(
+            template, rubric_options=options, kb_documents="doc"
+        )
 
+        assert rendered == template
         assert options == [{"option": "Good"}]
 
-    def test_prompt_with_syntax_error_raises_render_error(self):
-        """A template with invalid syntax raises PromptRenderError."""
+    def test_prompt_cannot_access_python_internals(self, tmp_path):
+        """A template that reaches for Python internals runs nothing."""
+        loader = PromptTemplateLoader()
+        marker = tmp_path / "marker"
+        template = _python_internals_template(str(marker))
+
+        rendered = loader.render_from_string(template, Question="q", Answer="a")
+
+        assert rendered == "qa" + template.removeprefix("{{ Question }}{{ Answer }}")
+        assert not marker.exists()
+
+    def test_rendered_prompt_over_limit_raises_render_error(self, monkeypatch):
+        """A prompt longer than the limit raises PromptRenderError."""
+        monkeypatch.setattr(template_loader, "MAX_RENDERED_PROMPT_CHARS", 100)
         loader = PromptTemplateLoader()
 
+        assert len(loader.render_from_string("{{ x }}", x="a" * 100)) == 100
         with pytest.raises(PromptRenderError):
-            loader.render_from_string("{% if %}", Question="q")
+            loader.render_from_string("{{ x }}{{ x }}", x="a" * 60)
+
+    @pytest.mark.parametrize(
+        "template_name",
+        sorted({r["judge_prompt_path"] for r in PREMADE_RUBRIC_TEMPLATES.values() if r.get("judge_prompt_path")}),
+    )
+    def test_preset_prompt_renders_as_with_jinja(self, template_name):
+        """Each preset judge prompt renders the same text as the Jinja2 sandbox."""
+        template = load_prompt_template_text(template_name)
+        variables = {
+            "Question": "QTEXT",
+            "Answer": "ATEXT",
+            "question_text": "QTEXT",
+            "answer_text": "ATEXT",
+            "claim_text": "CTEXT",
+            "kb_documents": "KTEXT",
+            "rubric_name": "NAME",
+            "rubric_criteria": "CRITERIA",
+            "rubric_options": [{"option": "Good", "description": "d"}],
+        }
+        jinja_env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
+
+        rendered = PromptTemplateLoader().render_from_string(template, **variables)
+
+        assert rendered == jinja_env.from_string(template).render(**variables)
 
 
 @pytest.mark.unit
