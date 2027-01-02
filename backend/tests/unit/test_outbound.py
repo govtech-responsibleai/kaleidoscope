@@ -86,12 +86,19 @@ class TestAddressRules:
         "fc00::1",
         "::ffff:127.0.0.1",
         "::ffff:169.254.169.254",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::a00:5",
+        "64:ff9b:1::a00:5",
+        "::127.0.0.1",
+        "::10.0.0.5",
+        "2002:a00:5::1",
+        "fec0::1",
         "not-an-ip",
     ])
     def test_non_public_addresses_are_refused(self, address):
         assert is_public_address(address) is False
 
-    @pytest.mark.parametrize("address", ["93.184.216.34", "8.8.8.8", "2001:4860:4860::8888"])
+    @pytest.mark.parametrize("address", ["93.184.216.34", "8.8.8.8", "2001:4860:4860::8888", "64:ff9b::808:808"])
     def test_public_addresses_are_allowed(self, address):
         assert is_public_address(address) is True
 
@@ -166,6 +173,49 @@ class TestResolveTargetUrl:
         monkeypatch.setattr(outbound, "_resolve_host", fail)
         with pytest.raises(httpx.ConnectError, match="Could not resolve host"):
             await resolve_target_url("https://nope.example.com")
+
+
+@pytest.mark.unit
+class TestCheckProviderApiBase:
+
+    def test_public_https_url_is_allowed(self):
+        url = "https://example.openai.azure.com"
+        assert outbound.check_provider_api_base(url) == url
+
+    @pytest.mark.parametrize("url", [
+        "http://example.openai.azure.com",
+        "ftp://example.openai.azure.com",
+        "example.openai.azure.com",
+    ])
+    def test_non_https_url_is_refused(self, url):
+        with pytest.raises(TargetUrlError, match="https"):
+            outbound.check_provider_api_base(url)
+
+    @pytest.mark.parametrize("url", [
+        "https://169.254.169.254/latest",
+        "https://10.0.0.5:8080/v1",
+        "https://[64:ff9b::a00:5]/v1",
+        "https://localhost:4000",
+    ])
+    def test_local_and_private_literals_are_refused(self, url):
+        with pytest.raises(TargetUrlError, match="ALLOW_PRIVATE_TARGETS"):
+            outbound.check_provider_api_base(url)
+
+    def test_host_resolving_to_private_address_is_refused(self, mock_target_dns):
+        mock_target_dns[:] = ["93.184.216.34", "10.0.0.5"]
+        with pytest.raises(TargetUrlError, match="ALLOW_PRIVATE_TARGETS"):
+            outbound.check_provider_api_base("https://internal.example.com/v1")
+
+    def test_unresolvable_host_is_refused(self, monkeypatch):
+        def fail(host, port):
+            raise OSError("Name or service not known")
+
+        monkeypatch.setattr(outbound, "_resolve_host_sync", fail)
+        with pytest.raises(TargetUrlError, match="Could not resolve host"):
+            outbound.check_provider_api_base("https://nope.example.com")
+
+    def test_allow_private_targets_turns_the_check_off(self, allow_private_targets):
+        assert outbound.check_provider_api_base("http://localhost:4000") == "http://localhost:4000"
 
 
 @pytest.mark.unit

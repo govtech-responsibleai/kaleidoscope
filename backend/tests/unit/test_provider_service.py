@@ -53,6 +53,28 @@ class TestProviderService:
             "api_base": "https://example.openai.azure.com",
         }
 
+    @pytest.mark.parametrize("provider_key,credentials", [
+        ("azure", {"AZURE_API_KEY": "k", "AZURE_API_BASE": "http://example.openai.azure.com"}),
+        ("azure", {"AZURE_API_KEY": "k", "AZURE_API_BASE": "https://169.254.169.254"}),
+        ("openrouter", {"OPENROUTER_API_KEY": "k", "OPENROUTER_API_BASE": "https://10.0.0.5/api"}),
+    ])
+    def test_store_provider_credentials_refuses_unsafe_api_base(
+        self, test_db, test_user, provider_key, credentials
+    ):
+        with pytest.raises(ValueError, match="API base"):
+            store_provider_credentials(test_db, test_user.id, provider_key, credentials)
+
+    def test_resolve_model_runtime_config_refuses_private_api_base(
+        self, test_db, test_user, provider_settings, mock_target_dns
+    ):
+        mock_target_dns[:] = ["10.0.0.5"]
+        with provider_settings(
+            openrouter_api_key="openrouter-test-key",
+            openrouter_api_base="https://openrouter.example.com/api/v1",
+        ):
+            with pytest.raises(ValueError, match="API base"):
+                resolve_model_runtime_config(test_db, test_user.id, "openrouter/openrouter/free")
+
     def test_store_provider_credentials_requires_required_fields(self, test_db, test_user):
         with pytest.raises(ValueError, match="Missing one or more required credential fields"):
             store_provider_credentials(test_db, test_user.id, "openai", {})

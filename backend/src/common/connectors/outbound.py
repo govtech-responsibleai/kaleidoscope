@@ -38,6 +38,16 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOCAL_HOSTNAMES = ("localhost", "localhost.localdomain")
 _DROPPED_RESPONSE_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
 _PRIVATE_TARGETS_HINT = "Local and private addresses are allowed only when ALLOW_PRIVATE_TARGETS=true."
+# IPv6 ranges whose last 32 bits are an IPv4 address that a gateway or host can reach.
+_IPV4_EMBEDDING_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b::/96"),  # NAT64 well-known prefix
+    ipaddress.IPv6Network("::/96"),  # IPv4-compatible (deprecated)
+)
+_REFUSED_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("64:ff9b:1::/48"),  # NAT64 local-use prefix
+    ipaddress.IPv6Network("2002::/16"),  # 6to4
+    ipaddress.IPv6Network("fec0::/10"),  # site-local (deprecated)
+)
 
 
 class TargetUrlError(ValueError):
@@ -92,14 +102,21 @@ def is_public_address(address: str) -> bool:
 
     Loopback, private (RFC 1918 and IPv6 unique local), link-local, cloud
     metadata, shared, multicast, unspecified, and reserved addresses return
-    False. IPv4-mapped IPv6 addresses are checked as their IPv4 address.
+    False. IPv4-mapped, IPv4-compatible, and NAT64 (64:ff9b::/96) IPv6
+    addresses are checked as their embedded IPv4 address. NAT64 local-use,
+    6to4, and site-local IPv6 addresses return False.
     """
     try:
         ip = ipaddress.ip_address(address.split("%", 1)[0])
     except ValueError:
         return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if any(ip in network for network in _REFUSED_IPV6_NETWORKS):
+            return False
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif any(ip in network for network in _IPV4_EMBEDDING_NETWORKS):
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not ip.is_multicast
 
 
@@ -152,6 +169,67 @@ async def _resolve_host(host: str, port: int) -> List[str]:
 
 def _effective_port(parsed: httpx.URL) -> int:
     return parsed.port or _DEFAULT_PORTS[parsed.scheme]
+
+
+def _resolve_host_sync(host: str, port: int) -> List[str]:
+    """Return every IP address that the host name resolves to, without an event loop."""
+    addresses: List[str] = []
+    for _family, _type, _proto, _canon, sockaddr in socket.getaddrinfo(
+        host, port, type=socket.SOCK_STREAM
+    ):
+        address = str(sockaddr[0])
+        if address not in addresses:
+            addresses.append(address)
+    return addresses
+
+
+def check_provider_api_base(url: Optional[str]) -> str:
+    """Check an LLM provider API base URL, such as AZURE_API_BASE.
+
+    The URL must use https, and its host must be a public address or
+    resolve only to public addresses. ``ALLOW_PRIVATE_TARGETS`` turns the
+    check off. LiteLLM makes its own DNS lookup, so call this again just
+    before the provider is used.
+
+    Args:
+        url: The API base URL.
+
+    Returns:
+        The URL with surrounding whitespace removed.
+
+    Raises:
+        TargetUrlError: If the URL is not allowed or its host does not resolve.
+    """
+    text = (url or "").strip()
+    try:
+        parsed = parse_target_url(text)
+    except TargetUrlError as exc:
+        raise TargetUrlError("The API base URL must be a valid https:// URL.") from exc
+    if _private_targets_allowed():
+        return text
+    if parsed.scheme != "https":
+        raise TargetUrlError("The API base URL must start with https://.")
+
+    host = parsed.host.lower().rstrip(".")
+    literal = _ip_literal(host)
+    if literal is not None:
+        addresses = [literal]
+    elif host in _LOCAL_HOSTNAMES or host.endswith(".localhost"):
+        addresses = []
+    else:
+        try:
+            addresses = _resolve_host_sync(host, _effective_port(parsed))
+        except (OSError, UnicodeError) as exc:
+            raise TargetUrlError(f"Could not resolve host '{parsed.host}' in the API base URL.") from exc
+        if not addresses:
+            raise TargetUrlError(f"Could not resolve host '{parsed.host}' in the API base URL.")
+
+    if not addresses or not all(is_public_address(address) for address in addresses):
+        raise TargetUrlError(
+            f"The API base host '{parsed.host}' is a local, private, or reserved address. "
+            f"{_PRIVATE_TARGETS_HINT}"
+        )
+    return text
 
 
 async def resolve_target_url(url: Optional[str]) -> ResolvedTarget:

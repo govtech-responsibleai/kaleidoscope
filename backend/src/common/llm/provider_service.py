@@ -393,7 +393,29 @@ def _provider_from_model(model_name: str) -> ProviderCatalogEntry:
     raise ValueError(f"Model '{model_name}' is not a supported provider model.")
 
 
+API_BASE_FIELDS = ("AZURE_API_BASE", "OPENROUTER_API_BASE")
+
+
+def _check_api_bases(credentials: dict[str, str]) -> None:
+    """Check every provider API base URL in a credential set.
+
+    Args:
+        credentials: Provider credential values keyed by field name.
+
+    Raises:
+        TargetUrlError: If an API base URL is not https or is not a public
+            address. ``TargetUrlError`` is a ``ValueError``.
+    """
+    # Imported here to avoid a circular import through the connectors package.
+    from src.common.connectors.outbound import check_provider_api_base
+
+    for field_key in API_BASE_FIELDS:
+        if credentials.get(field_key):
+            check_provider_api_base(credentials[field_key])
+
+
 def _provider_kwargs(provider_key: str, credentials: dict[str, str]) -> dict[str, Any]:
+    _check_api_bases(credentials)
     if provider_key == "azure":
         kwargs: dict[str, Any] = {"api_key": credentials["AZURE_API_KEY"]}
         if credentials.get("AZURE_API_BASE"):
@@ -460,6 +482,7 @@ def store_provider_credentials(
     }
     if not _has_required_fields(provider.credential_fields, normalized):
         raise ValueError("Missing one or more required credential fields.")
+    _check_api_bases(normalized)
     UserProviderCredentialRepository.upsert(
         db,
         user_id,
