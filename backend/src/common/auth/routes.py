@@ -147,7 +147,8 @@ def login(
 ):
     """Login with username and password.
 
-    Failed attempts are counted per username and per client IP. When a
+    Attempts are counted per (username, client IP) pair and per client IP
+    before the password check. A correct login returns its attempt. When a
     limit is reached, the route returns 429 until the window moves on.
 
     Args:
@@ -163,7 +164,7 @@ def login(
             credentials are wrong or the account is disabled.
     """
     client_ip = request.client.host if request.client else None
-    retry_after = login_limiter.retry_after(form_data.username, client_ip)
+    retry_after = login_limiter.acquire(form_data.username, client_ip)
     if retry_after:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -178,7 +179,6 @@ def login(
     password_ok = verify_password(form_data.password, stored_hash or _DUMMY_PASSWORD_HASH)
 
     if not user or not stored_hash or not password_ok:
-        login_limiter.record_failure(form_data.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -191,7 +191,7 @@ def login(
             detail="User account is disabled",
         )
 
-    login_limiter.record_success(form_data.username)
+    login_limiter.release(form_data.username, client_ip)
     access_token = create_access_token(user.id)
     return TokenResponse(
         access_token=access_token,
