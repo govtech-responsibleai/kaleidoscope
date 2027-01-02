@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import logging
+import re
 import zipfile
 from collections import defaultdict
 from enum import Enum
@@ -24,6 +25,25 @@ from src.common.models.metrics import ScoringResultsFilters
 from src.scoring.services.metrics_service import MetricsService
 
 logger = logging.getLogger(__name__)
+
+
+_MAX_ENTRY_NAME_PART = 80
+
+
+def _safe_entry_name_part(name: Optional[str]) -> str:
+    """Make a user-chosen name safe for use in a ZIP entry name.
+
+    Args:
+        name: Display name chosen by a user, such as a snapshot or rubric name.
+
+    Returns:
+        The name with every run of characters other than letters, digits,
+        ``-``, ``_`` and ``.`` replaced by ``_``, leading and trailing dots and
+        underscores removed, and the length capped. Returns ``"unnamed"`` when
+        nothing is left.
+    """
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", name or "").strip("._")
+    return (cleaned or "unnamed")[:_MAX_ENTRY_NAME_PART]
 
 
 class ExportFormat(str, Enum):
@@ -455,9 +475,11 @@ class ExportService:
         Contains:
         - personas.csv (or .json)
         - questions.csv (or .json)
-        - snapshot_{id}_{name}.csv (or .json) for each snapshot
+        - snapshot_{id}_{name}_rubric_{id}_{name}.csv (or .json) for each snapshot and rubric
+        - snapshot_{id}_{name}_rubric_{id}_{name}_evaluators.json for each snapshot and rubric
         - snapshot_{id}_{name}_raw_responses.json for each snapshot (full raw responses)
-        - snapshot_{id}_{name}_evaluators.json for each snapshot
+
+        Names in entry paths pass through ``_safe_entry_name_part``.
 
         Args:
             target_id: Target ID
@@ -507,7 +529,10 @@ class ExportService:
                             rubric_id=rubric.id,
                         )
                         content = json.dumps(snapshot_content, indent=2) if format == ExportFormat.JSON else snapshot_content
-                        base_name = f"snapshot_{snapshot.id}_{snapshot.name}_rubric_{rubric.id}_{rubric.name}"
+                        base_name = (
+                            f"snapshot_{snapshot.id}_{_safe_entry_name_part(snapshot.name)}"
+                            f"_rubric_{rubric.id}_{_safe_entry_name_part(rubric.name)}"
+                        )
                         zip_file.writestr(f"{base_name}.{file_ext}", content)
 
                         if evaluator_payload:
@@ -522,7 +547,7 @@ class ExportService:
                 try:
                     raw_responses = self.export_raw_responses(snapshot.id)
                     zip_file.writestr(
-                        f"snapshot_{snapshot.id}_{snapshot.name}_raw_responses.json",
+                        f"snapshot_{snapshot.id}_{_safe_entry_name_part(snapshot.name)}_raw_responses.json",
                         json.dumps(raw_responses, indent=2)
                     )
                 except ValueError as e:
