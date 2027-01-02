@@ -45,6 +45,22 @@ class TestProviderApi:
         assert openai["is_valid"] is True
         assert any(model["provider_key"] == "openai" for model in payload["valid_models"])
 
+    def test_provider_upsert_rejects_private_api_base(
+        self,
+        auth_client,
+        auth_headers,
+        provider_settings,
+    ):
+        with provider_settings():
+            response = auth_client.put(
+                "/api/v1/providers/azure",
+                json={"credentials": {"AZURE_API_KEY": "k", "AZURE_API_BASE": "https://10.0.0.5/"}},
+                headers=auth_headers,
+            )
+
+        assert response.status_code == 400
+        assert "API base" in response.json()["detail"]
+
     def test_target_creation_is_blocked_without_valid_provider(
         self,
         auth_client,
