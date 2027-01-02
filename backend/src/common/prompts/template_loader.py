@@ -1,23 +1,43 @@
 """
-Prompt template loader with variable substitution using Jinja2.
+Prompt template loader with variable substitution.
 
-Loads .md prompt templates and substitutes variables.
+Loads .md prompt templates from files and renders them with Jinja2. Renders
+prompt text that a user can edit with plain placeholder substitution.
 """
 
 import logging
 import re
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, Template, TemplateError, TemplateNotFound
-from jinja2.sandbox import ImmutableSandboxedEnvironment
+from jinja2 import Environment, FileSystemLoader, Template, TemplateNotFound
+
+from src.common.limits import MAX_RENDERED_PROMPT_CHARS
 
 logger = logging.getLogger(__name__)
+
+# "{{ name }}" inserts a variable. '{{ "{" }}' inserts one "{" (made by
+# escape_template_text). All other text stays as written.
+_PLACEHOLDER_PATTERN = re.compile(r'\{\{\s*(?:(?P<name>[A-Za-z_][A-Za-z0-9_]*)|"(?P<brace>\{)")\s*\}\}')
 
 
 class PromptRenderError(ValueError):
     """Raised when a prompt template from a string cannot be rendered."""
 
+def _raise_if_too_long(length: int) -> None:
+    """
+    Stop rendering when the rendered prompt gets too long.
+
+    Args:
+        length: Number of characters rendered so far.
+
+    Raises:
+        PromptRenderError: If length is more than MAX_RENDERED_PROMPT_CHARS.
+    """
+    if length > MAX_RENDERED_PROMPT_CHARS:
+        raise PromptRenderError(
+            f"Rendered prompt is longer than {MAX_RENDERED_PROMPT_CHARS:,} characters."
+        )
 
 class PromptTemplateLoader:
     """Loader for prompt templates with variable substitution."""
@@ -41,14 +61,6 @@ class PromptTemplateLoader:
             trim_blocks=True,
             lstrip_blocks=True,
         )
-        # Template text that comes from users or from an LLM is rendered in a
-        # sandbox. The sandbox blocks access to Python internals and does not
-        # let the template change the objects that it receives.
-        self.string_env = ImmutableSandboxedEnvironment(
-            trim_blocks=True,
-            lstrip_blocks=True,
-        )
-
         logger.debug(f"PromptTemplateLoader initialized with dir: {templates_dir}")
 
     def load_template(self, template_name: str) -> Template:
@@ -97,30 +109,42 @@ class PromptTemplateLoader:
         logger.debug(f"Rendered template: {template_name} ({len(rendered)} chars)")
         return rendered
 
-    def render_from_string(self, template_string: str, **variables) -> str:
+    def render_from_string(self, template_string: str, **variables: Any) -> str:
         """
-        Render a template from a string in a sandboxed environment.
+        Render prompt text with plain placeholder substitution.
 
-        Use this for template text that a user can edit or that an LLM wrote.
-        The template can read the variables that it receives. It cannot reach
-        Python internals or change the variables.
+        Use this for prompt text that a user can edit or that an LLM wrote.
+        Each "{{ name }}" is replaced with the value of that variable, or with
+        empty text if the variable is not given. Other text, including Jinja2
+        statements, comments and expressions, stays as written and never runs.
+        Inserted values are not scanned again. As in Jinja2, one trailing
+        newline is removed.
 
         Args:
-            template_string: Template content as string
-            **variables: Variables to substitute
+            template_string: Prompt text with "{{ name }}" placeholders.
+            **variables: Values for the placeholders.
 
         Returns:
-            Rendered prompt string
+            Rendered prompt string.
 
         Raises:
-            PromptRenderError: If the template has a syntax error or the
-                sandbox refuses an operation in it.
+            PromptRenderError: If the rendered prompt would be longer than
+                MAX_RENDERED_PROMPT_CHARS.
         """
-        try:
-            template = self.string_env.from_string(template_string)
-            return template.render(**variables)
-        except TemplateError as e:
-            raise PromptRenderError(f"Prompt template could not be rendered: {e}") from e
+        source = template_string.removesuffix("\n")
+        parts: list[str] = []
+        length = 0
+        position = 0
+        for match in _PLACEHOLDER_PATTERN.finditer(source):
+            name = match.group("name")
+            value = "{" if name is None else str(variables.get(name, ""))
+            parts += (source[position:match.start()], value)
+            length += match.start() - position + len(value)
+            position = match.end()
+            _raise_if_too_long(length)
+        parts.append(source[position:])
+        _raise_if_too_long(length + len(source) - position)
+        return "".join(parts)
 
     def list_templates(self) -> list[str]:
         """
@@ -142,11 +166,11 @@ class PromptTemplateLoader:
 
 def escape_template_text(text: str) -> str:
     """
-    Make text safe to put into Jinja2 template source.
+    Make text safe to put into prompt text for render_from_string.
 
-    Each "{" that starts a Jinja2 delimiter ("{{", "{%" or "{#") is replaced
-    with an expression that outputs "{". The rendered result is the same as
-    the input text, and the text is never parsed as template code.
+    Each "{" that starts "{{", "{%" or "{#" is replaced with '{{ "{" }}',
+    which renders as "{". The rendered result is the same as the input text,
+    and no placeholder in the text is replaced.
 
     Args:
         text: Plain text, such as a rubric name or criteria.

@@ -93,9 +93,9 @@ def build_fallback_judge_prompt(name: str, criteria: str, options: list[dict], b
     """
     Build a basic judge prompt from the rubric definition without calling an LLM.
     Used when the LLM augmenter fails or returns invalid output.
-    The returned string is a Jinja2 template (uses {{ var }} syntax).
-    The rubric text is escaped, so it renders as plain text and is never
-    parsed as template code.
+    The returned string is prompt text with {{ var }} placeholders.
+    The rubric text is escaped, so it renders as plain text and no
+    placeholder in it is replaced.
     """
     name = escape_template_text(name)
     criteria = escape_template_text(criteria or "")
