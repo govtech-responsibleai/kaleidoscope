@@ -34,3 +34,16 @@ MAX_CONCURRENT_QA_RUNS = 10
 
 # Persona sampling
 MAX_NEMOTRON_SAMPLE_SIZE = 100
+
+# Generation jobs (personas and questions)
+# The UI offers up to 200 questions per job.
+MAX_GENERATION_COUNT = 200
+# The UI language picker lists 60 languages.
+MAX_GENERATION_LANGUAGES = 60
+MAX_LANGUAGE_NAME_CHARS = 64
+# Each persona and language pair needs at least one question.
+MAX_GENERATION_PERSONA_LANGUAGE_PAIRS = MAX_GENERATION_COUNT
+MAX_GENERATION_SAMPLES = 20
+MAX_GENERATION_SAMPLE_CHARS = 2000
+MAX_MODEL_NAME_CHARS = 200
+MAX_INPUT_STYLE_CHARS = 32
