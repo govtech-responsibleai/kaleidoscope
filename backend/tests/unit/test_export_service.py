@@ -211,6 +211,27 @@ class TestExportService:
             assert any(f"questions.{file_ext}" in name for name in names)
             assert any("snapshot" in name and file_ext in name for name in names)
 
+    def test_export_all_entry_names_keep_only_safe_characters(
+        self, test_db, sample_target, sample_snapshot, sample_rubric, sample_rubric_second
+    ):
+        """Snapshot and rubric names become flat, safe parts of ZIP entry names."""
+        sample_snapshot.name = "../../outside/run 1"
+        sample_rubric.name = "/abs/path"
+        sample_rubric_second.name = "???"
+        test_db.commit()
+
+        service = ExportService(test_db)
+        with zipfile.ZipFile(io.BytesIO(service.export_all(sample_target.id, ExportFormat.CSV))) as zf:
+            names = zf.namelist()
+
+        for name in names:
+            assert "/" not in name and "\\" not in name
+            assert not name.startswith(".")
+        sid = sample_snapshot.id
+        assert f"snapshot_{sid}_outside_run_1_rubric_{sample_rubric.id}_abs_path.csv" in names
+        assert f"snapshot_{sid}_outside_run_1_rubric_{sample_rubric_second.id}_unnamed.csv" in names
+        assert f"snapshot_{sid}_outside_run_1_raw_responses.json" in names
+
     def test_export_all_raises_if_target_not_found(self, test_db):
         """Test that export_all raises ValueError when target not found."""
         service = ExportService(test_db)
